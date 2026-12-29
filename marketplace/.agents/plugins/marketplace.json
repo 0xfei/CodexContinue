@@ -1,0 +1,10 @@
+{
+  "name": "codetinue-local",
+  "interface": { "displayName": "CodeTinue" },
+  "plugins": [{
+    "name": "codetinue",
+    "source": { "source": "local", "path": "./plugins/codetinue" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_USE" },
+    "category": "Productivity"
+  }]
+}

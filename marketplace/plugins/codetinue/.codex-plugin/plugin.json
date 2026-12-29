@@ -1,0 +1,14 @@
+{
+  "name": "codetinue",
+  "version": "0.2.0-alpha.7",
+  "description": "在已授权的 iPhone 只读查看电脑名、各项目活动任务的短编号、名称、开始时间和最新进展。",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "CodeTinue",
+    "shortDescription": "在手机查看 Codex 工作进展",
+    "brandColor": "#000000",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  },
+  "mcpServers": "./.mcp.json"
+}
