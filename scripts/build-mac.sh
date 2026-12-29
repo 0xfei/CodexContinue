@@ -1,6 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "$#:${1:-}" in
+  0:) ;;
+  1:--app)
+    if [[ -e dist/CodeTinue.app || -L dist/CodeTinue.app ]]; then
+      echo "dist/CodeTinue.app already exists. Move it aside before rebuilding." >&2
+      exit 1
+    fi ;;
+  *) echo "Usage: bash scripts/build-mac.sh [--app]" >&2; exit 2 ;;
+esac
 export GOENV=off GOTOOLCHAIN=local GOWORK=off GOFLAGS='' GOOS=darwin GOARCH=arm64
 export MACOSX_DEPLOYMENT_TARGET=26.0
 unset CC_PUBLIC_SMOKE CC_LOCAL_REGION CODETINUE_FIXTURE
@@ -62,3 +71,10 @@ python3 scripts/verify.py "$tmp/$archive" "$version"
 mv "$tmp/$archive" "dist/$archive"
 mv "$tmp/inventory.json" "dist/CodeTinue-$version-host-inventory.json"
 (cd dist && shasum -a 256 "$archive" > "$archive.sha256" && shasum -a 256 -c "$archive.sha256")
+if [[ ${1:-} == --app ]]; then
+  # Move the same bundle that passed archive verification. Never install it here.
+  /bin/mv -n "$app" dist/
+  [[ ! -e "$app" ]]
+  codesign --verify --deep --strict dist/CodeTinue.app
+  echo "Ready: dist/CodeTinue.app"
+fi

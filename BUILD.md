@@ -3,9 +3,11 @@
 本目录是独立 Go 模块，直接在本目录运行。构建机使用 Apple 芯片 macOS 26、Go 1.27.5、Xcode 和 Python 3。只需公开的 Go 模块，已有本地缓存时可设置 GOPROXY=off。无需手机源码、手机工具链、开发者签名凭据或在用设备。
 
 ```sh
-./scripts/build-mac.sh
+bash scripts/build-mac.sh --app
 python3 scripts/source.py
 ```
+
+加上 `--app` 可同时得到 `dist/CodeTinue.app`，无需解压。若同名 App 已存在，构建会停止。省略该选项仍只生成原有的 ZIP 和审查材料。可将完整 App 拖入个人应用程序目录，再打开选择「安装或更新并连接」。构建和复制本身不修改 Codex 或启动服务。
 
 插件版本来自 marketplace/plugins/codetinue/.codex-plugin/plugin.json。当前脚本仅接受内部 alpha 版本。改动程序或载荷后需递增版本，避免同版本不同内容。build 为可重建缓存，dist 生成含图形管理工具的本地 ZIP、独立源码 ZIP 与各自 SHA-256。不要从源码目录直接注册 marketplace。
 
