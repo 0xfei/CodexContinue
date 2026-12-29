@@ -13,8 +13,8 @@ def go(*args):
     return subprocess.check_output(["go", *args], text=True).strip()
 
 
-def packages():
-    data = go("list", "-mod=readonly", "-deps", "-json=ImportPath,Dir,Module,EmbedFiles", "./host")
+def packages(target):
+    data = go("list", "-mod=readonly", "-deps", "-json=ImportPath,Dir,Module,EmbedFiles", target)
     decoder = json.JSONDecoder()
     while data:
         entry, end = decoder.raw_decode(data)
@@ -29,11 +29,11 @@ def track(path, root):
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def inventory(binary):
+def inventory(binary, target="./host"):
     modules = {}
     roots = {}
     folders = {}
-    for pkg in packages():
+    for pkg in packages(target):
         module = pkg.get("Module")
         if not module or module.get("Main"):
             continue
@@ -94,7 +94,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("--inventory", type=Path)
+    parser.add_argument("--target", choices=("./host","./pilot/live/mac"),default="./host")
     args = parser.parse_args()
-    entries = inventory(args.binary)
+    entries = inventory(args.binary,args.target)
     if args.inventory:
         args.inventory.write_text(json.dumps(entries, sort_keys=True, indent=2) + "\n")

@@ -1,0 +1,412 @@
+"""Read bounded tails of desktop rollouts. Media IDs are local to a single consent."""
+import tempfile, base64, concurrent.futures, contextlib, datetime, fcntl, json, os, re, secrets, sqlite3, stat, subprocess, time
+from pathlib import Path
+from urllib.parse import unquote
+
+ROOT=Path(__file__).resolve().parent
+OUT=ROOT.parent/"Helpers"
+HOME=Path.home()
+CODEX=HOME/".codex"
+TEST=None
+EXCLUDE=set()
+def private_project(cwd):
+    return cwd.name=="Codex Continue" or (cwd/"pilot/live/bridge.py").is_file()
+LINK=re.compile(r'(!?)\[([^\]\n]{0,180})\]\(<?([^\n)]+?)>?\)')
+def token():return secrets.token_hex(16)
+def millis():return int(time.time()*1000)
+def redact_code(text):
+    return re.sub(r'(?s)```.*?(?:```|\Z)','〔代码〕',text)
+
+def clean(t,limit):
+    t=LINK.sub(lambda m: "" if m[1] else m[2],redact_code(t or ""))
+    t=re.sub(r'(?i)(?:https?://|/Users/|/private/|/var/|/tmp/)\S+','〔链接〕',t)
+    t=re.sub(r'(?i)\b(?:sk-|ghp_|bearer +|password\s*[=:]|token\s*[=:]|api_key\s*[=:])\S+','〔已隐藏〕',t)
+    t=re.sub(r'[\x00-\x09\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]','',t)
+    return re.sub(r'\n{3,}','\n\n',t.replace("**","").replace("`","")).strip()[:limit]
+NEXT = re.compile(r'^(?:(?:我建议|建议)?(?:接下来|下一步|后续建议)|我建议|建议[：:]|Next steps?\b|I recommend\b|Recommendation:)',re.I)
+HEADING = re.compile(r'(?:下一步(?:建议)?|接下来|后续建议|建议|Next steps?|Recommendation)[：:]?',re.I)
+
+def suggestion(text):
+    # Only quote an explicit next step from this turn, even beyond the display excerpt.
+    lines = [re.sub(r'^(?:[-*•]|\d+[.)、])\s*', '', line.strip(' #\t'))
+             for line in clean(text,len(text)).splitlines() if line.strip()]
+    for i in reversed(range(len(lines))):
+        value = lines[i]
+        if HEADING.fullmatch(value):
+            if i+1 == len(lines):continue
+            value = lines[i+1]
+        elif not NEXT.match(value):
+            continue
+        if 2 <= len(value) <= 320 and '〔' not in value and not value.endswith(('：',':')):
+            return value
+    return ""
+
+def events(path,remaining=256<<20):
+    with path.open("rb") as f:
+        end=f.seek(0,2)
+        carry=b""
+        while end and remaining>0:
+            n=min(1<<20,end)
+            end-=n
+            remaining-=n
+            f.seek(end)
+            lines=f.read(n).split(b"\n")
+            lines[-1]+=carry
+            carry=lines.pop(0) if end else b""
+            if len(carry)>300000:carry=b'!oversize'
+            for b in reversed(lines):
+                if len(b)>300000 or not (b'"event_msg"' in b[:140] or b'"response_item"' in b[:140]):continue
+                try:r=json.loads(b)
+                except (ValueError,RecursionError):continue
+                if not isinstance(r,dict) or not isinstance(r.get("payload"),dict):continue
+                p=r["payload"]
+                stamp=r.get("timestamp")
+                if r.get('type')=='event_msg':
+                    yield p,stamp
+                elif (r.get("type")=="response_item" and p.get("type")=="message" and
+                      p.get("role")=="assistant" and p.get("phase") in ("commentary","final_answer")
+                      and isinstance(p.get("content"),list)):
+                    pieces=[c["text"] for c in p.get("content") or [] if isinstance(c,dict) and
+                            c.get("type")=="output_text" and isinstance(c.get("text"),str)]
+                    yield dict(type="agent_message",phase=p["phase"],message="\n".join(pieces),
+                               turn_id=p.get("turn_id")),stamp
+
+def excerpt(message):
+    if not isinstance(message,str):return ""
+    value=" ".join(clean(message.partition("```")[0],4096).split())
+    return value if len(value)<=180 else value[:179].rstrip()+"…"
+
+BOUNDARIES=("turn_aborted","task_started","task_complete","task_failed","task_cancelled")
+
+def completed(event,stamp,older):
+    # A missing terminal body is not permission to use another turn's answer.
+    turn=event.get("turn_id")
+    if not isinstance(turn,str) or not turn.strip():return None
+    body=event.get("last_agent_message")
+    if isinstance(body,str) and body.strip():return event,stamp
+    candidate=""
+    for part,_ in older:
+        if part.get("type") in BOUNDARIES:
+            if part["type"]=="task_started" and part.get("turn_id")==turn:
+                return dict(event,last_agent_message=candidate),stamp
+            break
+        if (not candidate and part.get("type")=="agent_message" and part.get("phase")=="final_answer"
+                and part.get("role","assistant")=="assistant" and part.get("turn_id") in (None,turn)):
+            text=part.get("message")
+            if isinstance(text,str) and text.strip():candidate=text
+    return dict(event,last_agent_message=""),stamp
+
+def tail(path,prior=None,*,active_only=False,updates=None):
+    # Keep the prior argument for earlier callers, but never reuse an old
+    # completion across a rotation or a new task boundary.
+    last=progress=None
+    progress_turn=None
+    stream=events(path)
+    for event,stamp in stream:
+        typ=event.get("type")
+        if (typ=="agent_message" and not last and
+                event.get("phase") in (None,"commentary") and event.get("role","assistant")=="assistant"):
+            message=event.get("message")
+            if progress and (updates is None or len(updates)>=80):continue
+            try:instant(stamp)
+            except (ValueError,TypeError,AttributeError,OverflowError,OSError):continue
+            if not progress:
+                progress=excerpt(message)
+                progress_turn=event.get("turn_id")
+            if updates is not None and len(updates)<80 and isinstance(message,str):
+                raw=message.partition("```")[0].strip()[:4096]
+                if raw and (not updates or updates[-1][1]!=raw or
+                            (event.get("turn_id") and updates[-1][2] and updates[-1][2]!=event.get("turn_id"))):
+                    updates.append((stamp,raw,event.get("turn_id")))
+        if typ not in BOUNDARIES:continue
+        if not last:
+            last=(event,stamp)
+            if typ!="task_started" or (progress_turn and progress_turn!=event.get("turn_id")):
+                progress=None
+            if updates is not None:
+                updates[:]=[(t,m) for t,m,k in updates if typ=="task_started" and
+                            (not k or k==event.get("turn_id"))][:40]
+            if typ=="task_started":return last,None,progress
+            if active_only:return None,None,None
+        if typ=="task_complete":return last,completed(event,stamp,stream),None
+    if updates is not None:updates.clear()
+    return last,None,None
+
+VIDEO={".mp4",".mov",".m4v"}
+
+@contextlib.contextmanager
+def scratch(video=False,root=None):
+    prefix="ct-live-video-" if video else "ct-live-"
+    with tempfile.TemporaryDirectory(prefix=prefix,dir=root) as folder:
+        with (Path(folder)/".codetinue").open("xb") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            yield Path(folder)
+
+def reap_scratch(root=None):
+    # Only marked, private directories from this service. Never traverse links.
+    cutoff=time.time()-3600
+    for path in Path(root or tempfile.gettempdir()).glob("ct-live-*"):
+        if not re.fullmatch(r"ct-live-(video-)?[a-z0-9_]{8}",path.name):continue
+        try:
+            with contextlib.ExitStack() as stack:
+                fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+                stack.callback(os.close,fd)
+                st=os.fstat(fd)
+                if st.st_uid!=os.getuid() or st.st_mode & 0o077 or st.st_mtime>=cutoff:continue
+                names=set(os.listdir(fd))
+                known={"part.mp4"} if path.name.startswith("ct-live-video-") else {
+                    "ledger.sqlite","ledger.sqlite-journal","ledger.sqlite-wal","ledger.sqlite-shm"}
+                if ".codetinue" not in names or names-known-{".codetinue"}:continue
+                files=[os.stat(n,dir_fd=fd,follow_symlinks=False) for n in names]
+                if any(not stat.S_ISREG(f.st_mode) or f.st_uid!=os.getuid() or f.st_nlink!=1 or f.st_mtime>=cutoff for f in files):continue
+                lock=os.open(".codetinue",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+                stack.callback(os.close,lock)
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                for name in names-{".codetinue"}:os.unlink(name,dir_fd=fd)
+                os.unlink(".codetinue",dir_fd=fd)
+                path.rmdir()
+        except OSError:continue
+
+def image_ref(filename,cwd,tid,video=False):
+    path=Path(unquote(filename))
+    if not path.is_absolute():path=cwd/path
+    if path.suffix.lower() not in (VIDEO if video else {".png",".jpg",".jpeg",".webp",".heic"}):return
+    try:
+        real=path.resolve(strict=True)
+        if path!=real or not real.is_file():return
+        relative=real.relative_to(cwd) if real.is_relative_to(cwd) and cwd not in [HOME,Path('/'),HOME/'Documents',HOME/'Desktop'] else None
+        if relative is None:
+            for base in [CODEX/'visualizations',CODEX/'generated_images']:
+                if real.is_relative_to(base) and tid in real.relative_to(base).parts[:-1]:
+                    relative=real.relative_to(base)
+        if relative is None or any(s.startswith('.') for s in relative.parts):return
+        st=real.stat()
+        if st.st_nlink!=1 or st.st_uid!=os.getuid() or not 0<st.st_size<=((512 if video else 32)<<20):return
+        return (real,st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)
+    except (ValueError,OSError,RuntimeError):return
+
+def thumbnail(ref,kind,index=0):
+    path,*expected=ref
+    try:
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+            st=os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or [st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns]!=expected:return b""
+            options=dict(stdin=f,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6)
+            if kind in ("clip","probe","cover"):
+                args=[OUT/"Clip",kind,path.suffix.lower()]
+                if kind=="clip":
+                    with scratch(video=True) as tmp:
+                        r=subprocess.run([*args,str(index),Path(tmp)/"part.mp4"],**options)
+                else:r=subprocess.run(args,**options)
+            else:r=subprocess.run([OUT/"Media",kind],**options)
+            return r.stdout if not r.returncode else b""
+    except (OSError,subprocess.TimeoutExpired):return b""
+
+def instant(stamp):
+    # System Python 3.9 only accepts three or six fractional digits.
+    iso=re.sub(r'(?<=\d)\.(\d+)',lambda m:'.'+m[1][:6].ljust(6,'0'),stamp.replace('Z','+00:00'))
+    return int(datetime.datetime.fromisoformat(iso).timestamp()*1000)
+
+def last_limits(path):
+    # Reuse the desktop's most recent local observation. Don't send account
+    # identifiers, plan, credits, token counts or raw event payloads to the phone.
+    try:
+        for event,stamp in events(path,1<<20):
+            limits=event.get("rate_limits")
+            if event.get("type")!="token_count" or not isinstance(limits,dict) or limits.get("limit_id")!="codex":
+                continue
+            observed=instant(stamp)
+            if observed>millis()+60000:continue
+            windows={}
+            for field in ("primary","secondary"):
+                w=limits.get(field)
+                if not isinstance(w,dict):continue
+                minutes=w.get("window_minutes")
+                if type(minutes)!=int or minutes not in (300,10080):continue
+                used,reset=w.get("used_percent"),w.get("resets_at")
+                if type(used) not in (float,int) or not 0<=used<=100:continue
+                if type(reset)!=int or not observed//1000<reset<=observed//1000+minutes*60+60:continue
+                windows["Short" if minutes==300 else "Weekly"]=dict(Remaining=round(100-used),ResetsAt=reset)
+            return observed,windows
+    except (ValueError,KeyError,AttributeError,TypeError,OverflowError,OSError):pass
+    return 0,{}
+
+def file_version(path):
+    try:st=path.stat()
+    except OSError:return None
+    return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+class Library:
+    def __init__(self):
+        self.cache={}
+        self.pool=concurrent.futures.ThreadPoolExecutor(3)
+        self.thumbs={}
+        self.refs={}
+        self.items={}
+        self.outputs={}
+        self.running={}
+        self.turns={}
+        self.history={}
+        self.videos={}
+        self.probes={}
+        self.quota={}
+        self.rows=[]
+        self.version=token()
+        self.updated=-10
+        self.watched={}
+    def close(self):
+        self.pool.shutdown(wait=False,cancel_futures=True)
+    def refresh(self,force=False):
+        # A phone poll may arrive before the periodic rescan. Rollout appends
+        # need not change SQLite, and newly indexed threads have no cached path.
+        if (not force and time.monotonic()-self.updated<3 and self.watched
+                and all(file_version(p)==v for p,v in self.watched.items())):return
+        db=CODEX/"state_5.sqlite"
+        watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"))}
+        rows,refs,items,running,outputs=[],{},{},{},{}
+        history,turns,videos,probes={},{},{},{}
+        newest,windows=0,{}
+        def identify(photo):
+            key=next((k for k,v in self.refs.items() if v==photo),None) or next((k for k,v in refs.items() if v==photo),None) or token()
+            refs[key]=photo
+            return key
+        con=sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=.25)
+        try:
+            entries=con.execute("""SELECT id,rollout_path,cwd,CASE WHEN name!=first_user_message THEN substr(name,1,64) ELSE '' END
+                FROM threads WHERE archived=0 AND source='vscode' AND updated_at>? ORDER BY updated_at DESC LIMIT 80""",(int(time.time()-86400),)).fetchall()
+        finally:con.close()
+        visible={x[0] for x in entries}
+        self.cache={k:v for k,v in self.cache.items() if k in visible}
+        for tid,path,directory,name in entries:
+            if not re.fullmatch('[0-9a-f-]{36}',tid):continue
+            cwd=Path(directory).resolve()
+            active_only=private_project(cwd)
+            if tid in EXCLUDE and not active_only:continue
+            p=Path(path).resolve()
+            if not p.is_relative_to(CODEX/'sessions') or tid not in p.name:continue
+            try:
+                watched[p]=file_version(p)
+                if watched[p] is None:continue
+                sig=(p,watched[p],active_only)
+                if self.cache.get(tid,(None,))[0]!=sig:
+                    updates=[]
+                    self.cache[tid]=(sig,tail(p,active_only=active_only,updates=updates),updates,last_limits(p))
+                observed,limits=self.cache[tid][3]
+                if observed>newest:newest,windows=observed,limits
+                last,finished,progress=self.cache[tid][1]
+                if not last:continue
+                active=last[0]['type']=='task_started'
+                info=(tid,p,cwd,last[0].get('turn_id'),last[0]['type'])
+                title=clean(name,48) or "会话 "+tid[-5:]
+                project=clean(cwd.name,45)
+                if active:
+                    turns[tid]=(info[3],last[1])
+                    ref=self.running[tid] if self.turns.get(tid)==turns[tid] else token()
+                    running[tid]=ref
+                    lines=[]
+                    for stamp,raw in self.cache[tid][2]:
+                        images=[]
+                        if not active_only:
+                            for m in LINK.finditer(raw):
+                                photo=image_ref(m[3],cwd,tid)
+                                if photo:
+                                    pic=identify(photo)
+                                    if pic not in images:images.append(pic)
+                                if len(images)>=4:break
+                        body=clean(raw,1200)
+                        if body or images:lines.append(dict(Time=instant(stamp),Text=body,Images=images))
+                    prior=next((r.get("History") for r in self.rows if r["revision"]==ref),None)
+                    key=prior if prior and self.history.get(prior)==lines else token()
+                    history[key]=lines
+                    rows.append(dict(Job=True,Title=title,Project=project,
+                      Summary=excerpt(lines[0]["Text"]) if lines else "",Ended=instant(last[1]),
+                      Updated=lines[0]["Time"] if lines else 0,History=key if lines else "",revision=ref))
+                    continue
+                if active_only or not finished or len(items)>=16:continue
+                ended=instant(finished[1])
+                if not 0<=millis()-ended<86400000:continue
+                text=redact_code(finished[0]['last_agent_message'])
+                can_edit=bool(text and (info[-1]=="task_complete" or tid==TEST))
+                key=(info,finished[0]['turn_id'])
+                old=next((r for r,k in self.items.items() if k==key),None)
+                ref=old or token()
+                previous=next((r for r in self.rows if r["revision"]==ref),{})
+                images,clips=[],[]
+                for m in LINK.finditer(text):
+                    if len(clips)<2 and Path(m[3]).suffix.lower() in VIDEO:
+                        video=image_ref(m[3],cwd,tid,video=True)
+                        if not video:continue
+                        duration=self.probes.get(video)
+                        if duration is None:
+                            raw=thumbnail(video,"probe")
+                            duration=int(raw.strip()) if raw.strip().isdigit() else 0
+                        probes[video]=duration
+                        if duration:
+                            keyID=next((k for k,v in self.videos.items() if v[0]==video and v[2]==ref),None) or token()
+                            if not any(v[0]==video for v in videos.values() if v[1]==duration and v[2]==ref):
+                                videos[keyID]=(video,duration,ref)
+                                clips.append(dict(ID=keyID,Millis=duration))
+                    elif len(images)<6:
+                        photo=image_ref(m[3],cwd,tid)
+                        if photo:
+                            pic=identify(photo)
+                            if pic not in images:images.append(pic)
+                output=clean(text,len(text)) or "已完成"
+                if tid==TEST and info[-1]=="turn_aborted":
+                    output="上轮已中断。此前结果 · "+output
+                if old and (self.outputs.get(old)!=output or previous.get("Images")!=images or
+                            previous.get("Videos")!=clips or previous.get("CanEdit")!=can_edit):
+                    ref,previous=token(),{}
+                    for clip in clips:
+                        vid=clip["ID"]
+                        videos[vid]=(*videos[vid][:2],ref)
+                outputs[ref]=output
+                detail=output if len(output)<=1400 else output[:1399]+"…"
+                items[ref]=key
+                row=dict(revision=ref,threadRef=previous.get('threadRef') or token(),turnRef=previous.get('turnRef') or token(),
+                    actionRef=previous.get('actionRef') or token(),Title=title,Project=project,
+                    Summary=detail[:104],Detail=detail[104:],Suggestion=suggestion(text),Images=images,Videos=clips,Ended=ended,
+                    CanEdit=can_edit,
+                    Blocked="上次操作中断" if info[-1]!="task_complete" and tid!=TEST else "")
+                rows.append(row)
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,OverflowError):continue
+        now=millis()
+        quota={k:w for k,w in windows.items() if now-newest<86400000 and w["ResetsAt"]*1000>now}
+        if rows!=self.rows or quota!=self.quota:self.version=token()
+        self.quota=quota
+        self.rows,self.items,self.refs,self.running=rows,items,refs,running
+        self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
+        self.outputs=outputs
+        self.watched=watched
+        self.updated=time.monotonic()
+        self.thumbs={k:v for k,v in self.thumbs.items() if k in refs or k in videos}
+    def page(self,key):
+        ident,_,offset=key.partition(":")
+        if ident not in self.history or not offset.isdecimal() or len(offset)>2:return dict(Status="expired")
+        start=int(offset)
+        items=self.history[ident]
+        return dict(Status="ok",Body=json.dumps(dict(Entries=items[start:start+5],More=start+5<len(items)),ensure_ascii=False))
+    def small(self,key):
+        if key not in self.thumbs:
+            if len(self.thumbs)>=48:self.thumbs.pop(next(iter(self.thumbs)))
+            if key in self.refs:self.thumbs[key]=self.pool.submit(thumbnail,self.refs[key],"thumbs")
+            elif key in self.videos:self.thumbs[key]=self.pool.submit(thumbnail,self.videos[key][0],"cover")
+        f=self.thumbs.get(key)
+        data=f.result() if f else b""
+        if not data:self.thumbs.pop(key,None)
+        return data
+    def media(self,op,key):
+        if op=='thumbs':
+            ids=next((r.get('Images',[]) for r in self.rows if r['revision']==key),[])
+            result={k:self.small(k) for k in ids if k in self.refs}
+        elif op in ("tiny","cover"):
+            result={key:self.small(key)}
+        elif op=="clip":
+            ident,_,offset=key.partition(":")
+            result={}
+            if ident in self.videos and offset.isdecimal() and len(offset)<=5:
+                ref,duration,_=self.videos[ident]
+                if int(offset)*4000<duration:result[ident]=thumbnail(ref,"clip",int(offset))
+        else:
+            result={key:thumbnail(self.refs[key],"preview")} if key in self.refs else {}
+        return dict(Status="ok",Images={k:base64.b64encode(data).decode() for k,data in result.items() if data})

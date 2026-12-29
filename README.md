@@ -1,97 +1,58 @@
 # CodeTinue
 
-[简体中文](#zh) · [English](#en)
+[简体中文](#zh) · [English](#en) · [Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.2)
 
 <a id="zh"></a>
-## 在 iPhone 上查看 Mac 的 Codex 进展
+## 在 iPhone 上继续 Mac 的 Codex 会话
 
-Mac 运行 Codex，iPhone 用 CodeTinue 扫码配对。之后你可以在手机上刷新，查看正在进行的任务和最近一条进展。无需注册 CodeTinue 账号。
+离开电脑后，在 iPhone 上查看任务进展、阅读已完成的回答、预览图片和视频。需要调整方向时，给可以继续的原会话发送一条消息。Mac 负责运行 Codex，保持开机、联网并运行 CodeTinue 即可。
 
-**当前仅提供 Mac 只读测试版源码。** 本仓库不含 iPhone App，尚无正式签名和公证的下载包。请使用独立测试账户和未绑定的测试手机。此版本不能发消息、批准操作或控制服务器。
+**先确认手机版本。** 需要单独安装支持 `cc-live-4` 的 CodeTinue iPhone App。本仓库只提供电脑端，未提供 iPhone 下载或 Android APK。旧只读客户端不能连接新版，原有授权不会自动增加权限。
 
-### 安装到 Mac
+### 安装与连接
 
-需要 Apple 芯片、macOS 26 或更新版本，以及支持本地插件的 Codex 桌面客户端。手机需要另行安装兼容第一版只读协议（`cc-read-1`）的 CodeTinue。
+1. 准备一台运行 macOS 26 或更高版本的 Apple 芯片 Mac，确保已登录 Codex 桌面客户端并能正常使用。
+2. [下载签名并经 Apple 公证的 Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.2/CodeTinue-0.3.0-2-macos-arm64-notarized.zip)（8.81 MiB）。解压，打开 **CodeTinue.app**，点 **安装**。也可先将完整应用拖入「应用程序」。无需终端、Python、Go 或 Xcode。
+3. 用 iPhone 上的 CodeTinue 扫描二维码。邀请两分钟内有效。核对两端确认码，只有在本人发起且号码一致时，才在 Mac 点 **允许连接**。请勿分享二维码或确认码。
+4. 从手机查看进度和成果。首次发送可选一条独立的已完成测试会话，输入「用一句话概括刚才的结果」，再回原会话核对。桌面正在使用的会话可能只能查看。
 
-| 手上有什么 | 怎么做 |
-| --- | --- |
-| 可信的 Mac 测试包 | 解压 ZIP，打开 **CodeTinue.app**，选择「安装或更新并连接」。无需终端、Go 或 Xcode。 |
-| 完整的 CodeTinue.app | 可以先拖入个人「应用程序」文件夹（`~/Applications`），再打开并选择「安装或更新并连接」。保留应用，方便管理。 |
-| GitHub 源码 | 选择 [Code → Download ZIP](https://github.com/0xfei/CodexContinue/archive/refs/heads/main.zip)，解压后在仓库根目录运行下方命令。 |
+连接成功后窗口会在 10 秒后收起。点菜单栏蜜蜂可重新打开。每次连接从服务启动起最长 30 分钟。点 **安装** 可重新扫码，点 **卸载** 撤销此版应用的全部连接与邀请。卸载保留应用文件和 Codex 会话，手机已有内容需另行清除。
 
-自行构建需要 Go 1.27.5、Xcode 和 Python 3，首次构建需要下载 Go 依赖。使用新的构建目录，避免覆盖旧 App。
+### 工作原理与权限
 
-```sh
-bash scripts/build-mac.sh --app
-```
+- Mac 从本地 Codex 索引和会话记录提取近 24 小时的进展、成果和用量。使用中的任务按已记录的进展更新，无法逐字直播。各项目都可能出现在列表中，暂不支持逐项目选择。
+- 图片和视频预览按需生成。文字和媒体可能包含敏感信息。请只授权可信设备。[查看数据范围](PRIVACY.md)
+- 两端通过 Tailcat 加密连接。CodeTinue 没有自建账号或云端同步服务。公共目录与中继可能看到 IP 地址、时间和流量大小。
+- 手机提交带签名的指令，Mac 核验设备、会话、轮次和成果版本，再通过本机 Codex App Server 继续原会话。使用现有 Codex 账户和额度。此版不提供通用远程审批或远程终端。
 
-打开生成的 `dist/CodeTinue.app`，按上表安装。管理工具会查找 Codex CLI、注册专用插件源、安装插件并启动后台服务。单独复制文件不会启用服务。请勿手动修改 Codex 插件缓存或直接注册源码里的 marketplace。
-
-本地构建使用临时签名。如果 macOS 拦截，请停止，不要关闭系统保护。详见[构建说明](BUILD.md)。
-
-### 配对与使用
-
-1. Mac 出现二维码后，在 iPhone 的 CodeTinue 中扫码。邀请约两分钟有效，请勿转发。取消或过期后，在 Mac 选「配对或恢复」。
-2. 核对两端确认码，阅读共享范围。只有你本人发起且号码完全一致时，才在 Mac 选「允许连接」。否则选「拒绝」。
-3. 在 Mac 上运行一个不含敏感信息的 Codex 测试任务，在手机刷新查看。若手机未保存配对，请先在 Mac 撤销再重新配对。
-
-**你允许手机看什么？** 当前用户的所有项目都在范围内，无法单独排除项目。Mac 读取启用配置、索引及未归档的受支持本地主会话日志，扫描可能涉及完整记录。手机收到电脑名、活动任务短编号、名称（最多 64 字）、开始时间、最近进展（最多 160 字）和读取错误。短文本也可能包含原文、路径或代码。
-
-快照和跟踪信息保存在 Mac 内存中。授权文件 `~/Library/Application Support/CodeTinue/device.json` 含私钥，请勿分享或同步。连接使用 Tailcat 加密，第三方目录或中继可能看到 IP、时序和流量大小，连通性不保证。没有自建云服务。
-
-### 后续管理
-
-- **暂停或更新**　在 Codex 插件列表全局禁用可暂停共享，退出 Codex 不会撤销。更新前需重新启用，再打开新版 App 选「安装或更新并连接」。升级保留授权，版本切换失败时会暂停共享，请用完整包重试。
-- **撤销或卸载**　在 Mac 打开 CodeTinue，选「撤销手机授权」，无需联网、手机或 Codex。手机上的记录需另行移除。「卸载插件」先撤销再移除专用源和插件，需要 Codex CLI。最后可将 App 移到废纸篓。即使手动移除了插件，仍应在 App 撤销。旧版插件的独立授权不受影响。
-
-[隐私](PRIVACY.md) · [安全](SECURITY.md) · [贡献](CONTRIBUTING.md) · [发布检查](RELEASING.md)
+[实现与源码索引](docs/architecture.md) · [自行构建](BUILD.md) · [Linux 接入调研](docs/linux.md) · [安全说明](SECURITY.md)
 
 ---
 
 <a id="en"></a>
-## Follow Codex progress on your iPhone
+## Continue a Codex conversation from your iPhone
 
-Run Codex on your Mac, pair your iPhone with a QR code, then refresh CodeTinue on your phone to see active tasks and their latest updates. No CodeTinue account is required.
+Follow work in progress, read completed replies, preview images and video, and send follow-ups to eligible threads. Keep the Mac awake, online and running CodeTinue. Codex runs on your Mac.
 
-**This repository contains the source for a read-only Mac alpha.** The iPhone app is separate. There is no Developer ID signed and notarized download yet. Use a separate test account and an unpaired test phone. This version cannot send messages, approve actions or control a headless server.
+**A separate CodeTinue iPhone app supporting `cc-live-4` is required.** This repository provides the computer side only. It includes no iPhone download or Android APK. Legacy read-only pairings do not gain new permissions.
 
-### Install on your Mac
+### Get started
 
-You need an Apple silicon Mac running macOS 26 or later, a Codex desktop client with local plugin support, and the separate CodeTinue iPhone app with support for the first read-only protocol (`cc-read-1`). The Mac controls are in Chinese.
+1. Use an Apple silicon Mac with macOS 26 or later and a working, signed-in Codex desktop client.
+2. [Download the signed and notarized Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.2/CodeTinue-0.3.0-2-macos-arm64-notarized.zip). Unzip it, optionally move the entire app to Applications, open **CodeTinue.app** and choose **安装** (Install). No terminal or developer tools are required.
+3. Scan the QR code with CodeTinue on your iPhone within two minutes. Choose **允许连接** (Allow connection) only if you initiated the request and the codes match. Keep both codes private.
+4. Try a follow-up on a completed, non-sensitive test thread and check the original conversation. A busy desktop thread may be view-only. Updates show recorded progress, not a live token stream.
 
-| Starting point | What to do |
-| --- | --- |
-| Trusted Mac test ZIP | Unzip it, open **CodeTinue.app** and choose **安装或更新并连接** (Install or update and connect). No terminal, Go or Xcode is needed. |
-| Complete CodeTinue.app bundle | Optionally drag it to your personal Applications folder (`~/Applications`), then open it and select **安装或更新并连接**. Keep the app for managing access. |
-| Source on GitHub | Choose [Code → Download ZIP](https://github.com/0xfei/CodexContinue/archive/refs/heads/main.zip), unzip it, and run the command below from the repository root. |
+The window hides ten seconds after connection. Click the bee in the menu bar to return. Sessions last up to 30 minutes from service startup. Choose **安装** to pair again or **卸载** to revoke all invitations and connections in this app. The app, Codex history and previously received phone data remain.
 
-Building requires Go 1.27.5, Xcode and Python 3. The first build downloads Go dependencies. Use a fresh build directory to avoid overwriting an existing app.
+### How it works
 
-```sh
-bash scripts/build-mac.sh --app
-```
+The Mac reads recent local Codex records across projects and generates media previews on demand. Text, usage data and media may be sensitive. A Tailcat encrypted connection carries the data. Third-party directories and relays can observe network metadata. No CodeTinue account or hosted sync service is required.
 
-Open `dist/CodeTinue.app` and follow the installation steps above. The manager locates the Codex CLI, registers a dedicated local marketplace, installs the plugin and starts the background service. Copying files alone does not enable it. Do not edit the Codex plugin cache or register the source marketplace directly.
+The Mac verifies signed requests against the device, thread, turn and result revision before asking the local Codex App Server to continue a conversation. This uses your existing Codex account and quota. General command approvals and remote shell access are unavailable.
 
-Local builds are ad hoc signed. If macOS blocks the app, stop and leave system protections enabled. See the [build guide](BUILD.md) (Chinese).
+[Architecture](docs/architecture.md) · [Build from source](BUILD.md) · [Privacy](PRIVACY.md) · [Linux feasibility](docs/linux.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-### Pair and check progress
+**Version guide** · [Mac 0.3.0](pilot/live/desktop/) uses `cc-live-4`. The [older plugin](marketplace/) uses `cc-read-1` and has a separate build and authorization model. Linux is under investigation.
 
-1. Scan the Mac QR code with CodeTinue on your iPhone. The invitation expires in about two minutes. Keep it private. If it expires or you cancel, choose **配对或恢复** (Pair or recover) on your Mac.
-2. Compare the codes and review what you will share. Choose **允许连接** (Allow connection) on the Mac only if you initiated pairing and the codes match exactly. Otherwise choose **拒绝** (Reject).
-3. Run a non-sensitive Codex test task on the Mac and refresh your phone. If the phone failed to save the pairing, revoke access on your Mac before pairing again.
-
-**What can the phone see?** All projects for the current Codex user are in scope. You cannot exclude individual projects. The Mac reads enablement settings, indexes and supported unarchived local main-session logs. Scanning can involve complete records. The phone receives the computer name, short active task IDs, titles (up to 64 characters), start times, latest updates (up to 160 characters) and read errors. Even short excerpts can include original text, paths or code.
-
-The Mac keeps snapshots and tracking data in memory. The authorization file at `~/Library/Application Support/CodeTinue/device.json` contains a private key. Never share or sync it. Connections use Tailcat encryption. Third-party directories or relays may see IP addresses, timing and traffic volume. Connectivity is not guaranteed. CodeTinue operates no cloud service.
-
-### Manage access
-
-- **Pause or update.** Disable CodeTinue globally in Codex to pause sharing. Quitting Codex does not revoke access. Re-enable before updating, then open the new app and select **安装或更新并连接**. Updates retain pairing. If switching versions fails, sharing pauses. Retry with the complete package.
-- **Revoke or uninstall.** Select **撤销手机授权** (Revoke phone access) on your Mac, even offline or without Codex or your phone. Remove phone records separately. **卸载插件** (Uninstall plugin) revokes access first, then uses the Codex CLI to remove the plugin and its marketplace. You can then trash the app. If you removed the plugin manually, still revoke in the app. Legacy plugin authorizations are independent.
-
-[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Release checks](RELEASING.md) (Chinese)
-
-第三方声明位于 App 内 / Third-party notices in the app — `Contents/Resources/marketplace/plugins/codetinue/THIRD-PARTY-NOTICES.txt`
-
-CodeTinue 为独立项目，许可证待定。 / CodeTinue is an independent project. A license has not yet been selected.
+独立项目，许可证尚未确定。 / Independent project. No project license has been selected.

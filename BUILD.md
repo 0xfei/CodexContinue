@@ -1,3 +1,26 @@
+# 构建 CodeTinue 0.3.0 · Build the Mac app
+
+普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.2)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
+
+```sh
+set -eu
+work="$(mktemp -d)"
+curl --fail --location --proto '=https' https://www.python.org/ftp/python/3.13.18/Python-3.13.18.tar.xz -o "$work/python.tar.xz"
+sh pilot/live/desktop/runtime.sh "$work"
+go test ./...
+go vet ./...
+python3 -IB pilot/live/desktop/build.py "$work/output" --python-src "$work/Python-3.13.18"
+printf '%s\n' "$work/output/CodeTinue.app"
+```
+
+脚本核验 CPython 源包摘要，静态链接所需模块，生成品牌资源并编译 Mac 服务。首次构建要获取 Go 模块。构建只生成临时签名的本机应用，不安装或配对。不要关闭 Gatekeeper。正式包与本地构建的签名不同。
+
+The runtime script checks the [official CPython source](https://www.python.org/downloads/release/python-31318/) digest before extraction. The build produces a locally signed app. It does not install or pair anything. Leave Gatekeeper enabled. Third-party notices are in `Contents/Resources/THIRD-PARTY-NOTICES.txt` and `PYTHON-LICENSE.txt`.
+
+## 旧版 cc-read-1 · Legacy only
+
+下方脚本和 scripts/source.py 仅针对旧插件。构建 0.3.0 请使用上方命令。For 0.3.0 use the steps above.
+
 # 独立桌面构建
 
 本目录是独立 Go 模块，直接在本目录运行。构建机使用 Apple 芯片 macOS 26、Go 1.27.5、Xcode 和 Python 3。只需公开的 Go 模块，已有本地缓存时可设置 GOPROXY=off。无需手机源码、手机工具链、开发者签名凭据或在用设备。
