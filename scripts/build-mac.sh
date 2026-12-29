@@ -25,7 +25,7 @@ go test -mod=readonly -count=1 ./...
 go vet -mod=readonly ./...
 go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w -X main.version=$version" -o "$bin/continue" ./host
 swift=(xcrun swiftc -Osize -target arm64-apple-macosx26.0 -module-cache-path "$PWD/build/SwiftModules")
-"${swift[@]}" mac/Pair.swift -o "$bin/Pair"
+"${swift[@]}" -parse-as-library mac/Pair.swift -o "$bin/Pair"
 "${swift[@]}" mac/Manager.swift -o "$contents/MacOS/CodeTinue"
 "${swift[@]}" scripts/Icon.swift -o "$tmp/draw"
 "$tmp/draw" "$icons" "$res/CodeTinue.icns"

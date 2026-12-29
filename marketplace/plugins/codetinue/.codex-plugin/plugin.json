@@ -1,6 +1,6 @@
 {
   "name": "codetinue",
-  "version": "0.2.0-alpha.7",
+  "version": "0.2.0-alpha.8",
   "description": "在已授权的 iPhone 只读查看电脑名、各项目活动任务的短编号、名称、开始时间和最新进展。",
   "requires_local_executor": true,
   "interface": {
