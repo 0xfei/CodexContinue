@@ -1,3 +1,11 @@
+# Linux · 数据与权限 / Data and permissions
+
+仅共享指定项目的名称、会话名、状态、时间、进度和最新文字成果。内容可能包含敏感信息，手机可能保留副本。默认只读。启用发送后，消息进入原会话，由已配置的模型和工具处理。临时控制套接字与防重摘要位于当前用户的私有临时目录。正常退出清理本次授权数据，异常退出可能留下摘要。Tailcat 目录或中继可能看到 IP、时间和流量大小。撤销无法清除手机缓存或撤回已提交的消息。
+
+The selected project name, thread names, status, timestamps, progress and latest text results may contain sensitive data. The phone can retain copies. Sharing is read-only by default. Opt-in follow-ups go to the configured model and tools in the original thread. A private temporary directory holds the local control socket and deduplication records. A crash may leave temporary data behind. Tailcat infrastructure can observe network metadata. Revocation stops future access and cannot undo work or delete phone copies.
+
+---
+
 # Mac 0.3.0 · 数据与权限 / Privacy
 
 **授权覆盖当前用户支持的项目，暂时不能选择单个项目。** 请只在可以接受该范围的账户下配对。即便移除代码块及部分路径，文字、图片和视频仍可能泄露代码、个人信息或凭据。

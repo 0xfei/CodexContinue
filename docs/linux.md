@@ -1,38 +1,75 @@
-# 用 iPhone 管理 Linux 上的 Codex
+# CodeTinue for Linux
 
-**可行性调研，尚无可安装的 Linux 版本。** Mac 0.3.0 不能直接管理服务器。优先让 Linux 上运行 Codex 的普通用户启动一个本地 CodeTinue 进程。手机与它直接配对，Mac 无需一直在线。
+[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.1)
 
-## 用户会怎么用
-
-1. 用可信终端登录自己的服务器，确认 Codex 可用。无浏览器时可按 [Codex 登录说明](https://developers.openai.com/codex/auth/) 使用设备码登录，前提是账户允许。Codex 凭据留在服务器。
-2. 在该用户的交互式终端运行配对向导。终端显示短时二维码和授权范围。用 iPhone 扫码，在终端比对确认码并主动选择允许。二维码不进入服务日志或命令行参数。共享、录屏和保留回滚记录的终端都不适合配对。
-3. 手机按用户设置的服务器别名查看授权的项目和任务。默认只读。发送消息、读取成果、下载媒体及处理单次权限请求需要分别授权。首版建议只开放任务进展、文字成果和向空闲会话发送消息。
-4. 服务器管理员可在可信终端查看状态、暂停或离线撤销。停止用户服务会关闭通道。撤销后旧设备不得自动恢复。保留项目、Codex 登录及会话。
-
-这是建议的使用流程，当前没有上述安装包或配对向导。只有一部手机且没有第二块屏幕时，终端二维码方案仍有操作障碍。
-
-## 哪些会话能管理
-
-| 来源 | 建议的读取方式 | 发送与审批边界 |
+| `uname -m` | 安装包 / Archive | 校验 / Checksum |
 | --- | --- | --- |
-| Codex CLI 交互会话 | 明确查询 cli，按用户授权筛选工作目录 | 桌面或终端正在持有的写入会话默认只读，不接管 |
-| codex exec 批处理 | 单独选择 exec，用户明确允许后才展示指定作业 | 首期只展示状态和结果，不重跑脚本 |
-| CodeTinue 创建或安全恢复的空闲会话 | 同一 App Server 连接订阅进度与完成事件 | 复核线程、目录、沙箱、期限和最后一轮后才提交。审批仅支持同一所有者的明确请求 |
-| 同机其他账号、未授权工作目录 | 不枚举、不共享 | 不接受操作 |
+| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-amd64.tar.gz.sha256) |
+| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-arm64.tar.gz.sha256) |
 
-[官方 App Server 文档](https://developers.openai.com/codex/app-server/)说明了会话发现、读取、恢复和回传审批的方法。建议使用子进程标准输入输出，按需调用 `thread/list`、`thread/read`、`thread/turns/list`。禁止将本机 App Server 或任意 Shell 暴露给手机。操作前检查 `thread/resume` 返回的真实状态，用 `turn/start` 启动新轮次，只有对应的 `turn/completed` 才确认完成。连接中断后仅查回执，不重新发送。首版不提供强制接管、打断或后台自动许可。
+<a id="zh"></a>
+## 在服务器上连接 iPhone
 
-审批必须从同一所有者取得原始请求，绑定设备代次、原线程、轮次、请求和过期时间。只在可选项存在时显示「允许本次」或「拒绝本次」。取消可能中断整轮，不映射为拒绝。额外权限范围不明确时留在服务器处理。
+使用服务器上已登录 Codex CLI 的普通用户。另需支持 `cc-live-4` 的 CodeTinue iPhone App，需单独安装。无需 Mac、图形桌面、Go 或 Python。建议先用测试手机和不含敏感内容的项目，避免覆盖已有连接。
 
-## 本轮证据与缺口
+在可信、未录屏的 SSH 终端里，将两个对应文件下载到同一私有目录。**校验失败请停止。** 以下命令从下载目录执行。将最后一行的项目路径换成实际工作目录。
 
-- Go 通信程序可在 Mac 上交叉编译成 Linux amd64 和 arm64 静态 ELF。两者都依赖本机的授权与会话服务，单独运行不能完成配对。没有在 Linux 上执行或连接真机。
-- 在 macOS 的隔离账户目录中，Codex CLI 0.180.0-alpha.5.1 配合本地模拟模型，创建两个新会话。此客户端创建的 stdio 会话标记为 vscode；批处理标记为 exec，默认列表不含它。显式指定 exec 后成功读到完成成果。不能依靠进程是否有界面推断来源。
-- 当前 Mac 读取层固定查询桌面记录，直接复制会漏掉 CLI 和批处理。要实现独立 Linux 服务，还需替换 AppKit、LaunchAgent 相关假设及 Apple 媒体处理。首版可禁用媒体，先验证终端授权、结果读取和回执。持久运行可选 systemd 用户服务，需实测登出与重启行为。
-- 现有 cc-live-4 绑定最长 30 分钟，不能直接当成服务器的长期授权。手机和服务端需协商主机身份、能力集合、独立授权代次和到期策略。没有协商能力的客户端只能拒绝或进入双方支持的低权限模式。服务器出口限制、跨网络直连或中继、撤销后重连、并发写入和真实 Linux 沙箱都仍需实测。
+<a id="commands"></a>
 
-## English summary
+```sh
+(
+  set -eu
+  case "$(uname -m)" in
+    x86_64) arch=amd64 ;;
+    aarch64) arch=arm64 ;;
+    *) echo "Unsupported architecture" >&2; exit 1 ;;
+  esac
+  name="CodeTinue-0.3.0-linux.1-$arch"
+  sha256sum -c "$name.tar.gz.sha256"
+  mkdir -m 700 "$name"
+  tar -xzf "$name.tar.gz" --strip-components=1 -C "$name"
+  cd "$name"
+  ./codetinue doctor
+  ./codetinue pair --project "$HOME/my-project"
+)
+```
 
-A per-user Linux companion could pair from a trusted SSH terminal and run a local Codex App Server over stdio. The phone would not need an SSH key, a public shell, or an always-on Mac. Scope discovery by workspace and thread source. Keep active external writers and batch jobs view-only. Only an authorized owner may submit a follow-up or return a decision for its own live approval request.
+1. 在两分钟内用 CodeTinue 扫码。确认终端上的目录和权限，核对两端完整确认码。相同才在终端输入后四位并回车。不符请按 Ctrl+C。
+2. 保持前台进程运行。默认只读，展示指定工作目录最近 24 小时最多 16 个会话的进度或最新文字成果。子目录单独选择。其他终端的更新取决于 Codex 已保存的记录。
+3. 一次连接一台手机，从启动起最长 30 分钟。按 Ctrl+C 或在同一用户、同一容器内的另一终端进入解压目录，运行 `./codetinue revoke`。用 `./codetinue status` 检查状态。授权结束后重新运行配对命令。卸载前先停止共享，再删除解压目录。
 
-The transport cross-compiles for Linux x86-64 and ARM64. We tested discovery and completed results with isolated macOS processes and a local fixture model. The Linux runtime, terminal pairing and phone-to-server experience still need implementation and testing.
+### 可选权限
+
+在解压目录中按需选择启动参数。变更权限前先结束原连接并重新核码。
+
+```sh
+./codetinue pair --project "$HOME/my-project" --allow-send
+./codetinue pair --project "$HOME/my-project" --include-exec
+```
+
+- `--allow-send` 允许手机给已完成的空闲会话发送文字。仅用于没有其他写入者的可信项目。请求可能消耗额度或触发已配置的工具。断线后请先检查原会话，不自动重发。
+- `--include-exec` 额外显示批处理结果。可与发送选项组合，批处理始终只读。
+- Linux 预发布版暂不支持媒体预览、远程审批、无人值守长效连接或远程 Shell。需要审批时共享会停止，请回服务器核对。
+
+### 排查
+
+若二维码放不下，请用 UTF-8 终端，调小字号或放大窗口。保留 `codetinue` 和 `codetinue-host` 在同一目录。doctor 只检查组件和 CLI 是否可用。列表为空时检查项目路径、更新时间和批处理选项。网络需允许访问 Tailcat 目录和中继，不要对公网开放 Codex App Server 或转发 8879。
+
+<a id="en"></a>
+## Connect over SSH
+
+Use the non-root Linux account that normally runs your signed-in Codex CLI. You also need a separately installed CodeTinue iPhone app supporting `cc-live-4`. No Mac, graphical desktop, Go or Python is required. Start with a spare device and a non-sensitive workspace.
+
+1. Download the archive and checksum for your CPU from the table. In a private directory, run the [commands above](#commands) after replacing the project path. Stop if the checksum fails. Keep both executables together. The doctor command checks local components only.
+2. Use a trusted UTF-8 terminal without recording. Enlarge it if needed. Scan the QR within two minutes, check the project and permissions, then compare the full codes. Type the last four characters only if both codes match. Otherwise press Ctrl+C.
+3. Keep the process in the foreground. By default the phone can read progress and the latest text results from up to 16 recent threads in the exact project directory over the past 24 hours. Other clients’ progress depends on saved records.
+4. To send follow-ups to eligible idle threads, start a new pairing with `--allow-send` only on a trusted workspace with no other writers. Messages may consume quota and invoke configured tools. Add `--include-exec` to show batch results, which always remain read-only. No remote approvals, media previews, unattended access or remote shell are provided.
+5. A grant covers one phone for up to 30 minutes from startup. Press Ctrl+C or run `./codetinue revoke` in the extracted folder under the same user and container. Check with `./codetinue status`. Pair again after expiry. Stop sharing before deleting the extracted folder. Revocation cannot erase phone copies or undo submitted work.
+
+### 验证范围 / Test coverage
+
+在隔离的 x86-64 Linux 上使用 Codex CLI 0.180.0、模拟手机、回环中继和合成模型验证了配对、原会话续接、进度、成果、回执、重复提交保护和撤销。ARM64 仅构建及校验，真机跨网仍待验证。
+
+The x86-64 integration test used Codex CLI 0.180.0 with a simulated phone, local relay and synthetic model. It covered pairing, progress, results, signed follow-ups in the original context, receipts, replay rejection and revocation. ARM64 was cross-built only. A real iPhone over a public network remains untested.
+
+[Build](../BUILD.md) · [Architecture](architecture.md) · [Privacy](../PRIVACY.md) · [Tests](../linux/tests/README.md)

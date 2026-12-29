@@ -1,3 +1,22 @@
+# 构建 Linux 客户端 · Build for Linux
+
+[预编译包和使用说明 / Prebuilt binaries and setup](docs/linux.md)
+
+开发者在仓库根目录使用 Go 1.27.5 和 Python 3.9+。首次构建需要下载 Go 模块。安装包包含两个静态 Linux 程序、说明和第三方声明，无需运行时 Python。用 `sh linux/build.sh amd64` 可只构建一种架构。
+
+From the repository root, use Go 1.27.5 and Python 3.9+ to build both architectures. The first build needs module downloads. Packaging inventories the dependencies of both executables.
+
+```sh
+sh linux/build.sh
+python3 -IB linux/source.py
+```
+
+输出位于 `dist/linux/`。Linux 专用源码 ZIP 按白名单生成，可解压到空目录重新运行相同构建命令。[隔离测试](linux/tests/README.md) 另用普通用户和仅回环的 Linux 环境。严禁分发 localtest 产物。
+
+Outputs are in `dist/linux/`. Extract the Linux-only source ZIP into an empty directory to rebuild. Run the [integration lab](linux/tests/README.md) separately with a non-root user and loopback-only networking. Never ship localtest builds.
+
+---
+
 # 构建 CodeTinue 0.3.0 · Build the Mac app
 
 普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.2)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
