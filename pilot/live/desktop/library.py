@@ -9,9 +9,6 @@ OUT=ROOT.parent/"Helpers"
 HOME=Path.home()
 CODEX=HOME/".codex"
 TEST=None
-EXCLUDE=set()
-def private_project(cwd):
-    return cwd.name=="Codex Continue" or (cwd/"pilot/live/bridge.py").is_file()
 LINK=re.compile(r'(!?)\[([^\]\n]{0,180})\]\(<?([^\n)]+?)>?\)')
 def token():return secrets.token_hex(16)
 def millis():return int(time.time()*1000)
@@ -102,7 +99,7 @@ def completed(event,stamp,older):
             if isinstance(text,str) and text.strip():candidate=text
     return dict(event,last_agent_message=""),stamp
 
-def tail(path,prior=None,*,active_only=False,updates=None):
+def tail(path,prior=None,*,updates=None):
     # Keep the prior argument for earlier callers, but never reuse an old
     # completion across a rotation or a new task boundary.
     last=progress=None
@@ -133,7 +130,6 @@ def tail(path,prior=None,*,active_only=False,updates=None):
                 updates[:]=[(t,m) for t,m,k in updates if typ=="task_started" and
                             (not k or k==event.get("turn_id"))][:40]
             if typ=="task_started":return last,None,progress
-            if active_only:return None,None,None
         if typ=="task_complete":return last,completed(event,stamp,stream),None
     if updates is not None:updates.clear()
     return last,None,None
@@ -406,18 +402,16 @@ class Library:
                     raise ValueError
                 for value in (directory,path,name or ""):value.encode("utf-8")
                 cwd=Path(directory).resolve()
-                active_only=private_project(cwd)
-                if tid in EXCLUDE and not active_only:continue
                 p=Path(path).resolve()
                 if not p.is_relative_to(CODEX/'sessions') or tid not in p.name or not p.is_file():
                     raise ValueError
                 watched[p]=file_version(p)
                 if watched[p] is None:raise ValueError
-                sig=(p,watched[p],active_only)
+                sig=(p,watched[p])
                 if self.cache.get(tid,(None,))[0]!=sig:
                     updates=[]
-                    activity=tail(p,active_only=active_only,updates=updates)
-                    if activity[0] is None and not active_only and watched[p][2]>0:
+                    activity=tail(p,updates=updates)
+                    if activity[0] is None and watched[p][2]>0:
                         # No lifecycle is normal for a newly created session. Distinguish
                         # it from unreadable or malformed JSON without sending the log.
                         if next(events(p),None) is None:
@@ -440,18 +434,17 @@ class Library:
                     turns[tid]=(info[3],last[1])
                     ref=self.running[tid] if self.turns.get(tid)==turns[tid] else token()
                     running[tid]=ref
-                    if not active_only and tid not in EXCLUDE and info[3]:
+                    if info[3]:
                         live_targets[ref]=info
                     lines=[]
                     for stamp,raw in self.cache[tid][2]:
                         images=[]
-                        if not active_only:
-                            for m in LINK.finditer(raw):
-                                photo=image_ref(m[3],cwd,tid)
-                                if photo:
-                                    pic=identify(photo)
-                                    if pic not in images:images.append(pic)
-                                if len(images)>=4:break
+                        for m in LINK.finditer(raw):
+                            photo=image_ref(m[3],cwd,tid)
+                            if photo:
+                                pic=identify(photo)
+                                if pic not in images:images.append(pic)
+                            if len(images)>=4:break
                         body=clean(raw,1200)
                         if body or images:lines.append(dict(Time=instant(stamp),Text=body,Images=images))
                     prior=next((r.get("History") for r in self.rows if r["revision"]==ref),None)
@@ -461,7 +454,7 @@ class Library:
                       Summary=excerpt(lines[0]["Text"]) if lines else "",Ended=instant(last[1]),
                       Updated=lines[0]["Time"] if lines else 0,History=key if lines else "",revision=ref))
                     continue
-                if active_only or not finished or len(items)>=16:continue
+                if not finished or len(items)>=16:continue
                 ended=instant(finished[1])
                 if not 0<=millis()-ended<86400000:continue
                 text=redact_code(finished[0]['last_agent_message'])

@@ -2,8 +2,7 @@
 import contextlib, os, queue, sqlite3, subprocess, sys, tempfile, types
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from library import Library, IndexUnavailable, ROOT, OUT, TEST, EXCLUDE, clean, token, millis, tail, scratch, reap_scratch
-from library import private_project
+from library import Library, IndexUnavailable, ROOT, OUT, TEST, clean, token, millis, tail, scratch, reap_scratch
 from live_client import Client, PERMISSION, RESOLVED
 COMMAND="item/commandExecution/requestApproval"
 def connection(cwd):
@@ -156,7 +155,7 @@ class Bridge:
         info,_=self.lib.items[ref]
         tid,path,cwd,last,phase=info
         self.tid,self.cwd=tid,cwd
-        if tid in EXCLUDE or private_project(cwd) or not last:return self.fail("此会话不可操作")
+        if not last:return self.fail("此会话不可操作")
         try:
             c=self.client=self.connect(cwd)
             if queued and self.queue_busy(c,tid):

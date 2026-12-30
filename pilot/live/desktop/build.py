@@ -50,7 +50,7 @@ def build(tmp,out,python_src):
     # Keep it monotonic across the public version reset to 0.1.0.
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="11",CodeTinueVersion="11",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="12",CodeTinueVersion="12",
         CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
         CFBundleShortVersionString="0.1.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"
