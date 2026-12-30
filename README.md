@@ -1,10 +1,33 @@
-# CodeTinue
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/bee-white.svg">
+    <img src="docs/images/bee.svg" width="44" height="44" align="absmiddle" alt="">
+  </picture>
+  CodeTinue
+</h1>
 
-**最简洁的移动端 Codex 远程管理工具**
+<p align="center">
+  <strong>最简洁的移动端 Codex 远程管理工具</strong><br>
+  The simplest way to manage Codex sessions remotely from your iPhone.
+</p>
 
-**The simplest way to manage Codex sessions remotely from your iPhone.**
+<p align="center">
+  <a href="#zh">简体中文</a> · <a href="#en">English</a> ·
+  <a href="https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip">Mac 下载 / Download</a> ·
+  <a href="docs/linux.md">Linux 下载 / Downloads</a><br>
+  <strong>iPhone</strong> 仅限测试，暂无公开下载 · Testing only, no public download yet
+</p>
 
-[简体中文](#zh) · [English](#en) · [Mac 下载 / Download](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip) · [Linux 下载 / Downloads](docs/linux.md)
+<p align="center">
+  <a href="docs/images/iphone-devices.png"><img src="docs/images/iphone-devices.png" width="28%" alt="管理设备和查看剩余额度 / Manage devices and check remaining quota"></a>
+  &nbsp;
+  <a href="docs/images/iphone-progress.png"><img src="docs/images/iphone-progress.png" width="28%" alt="跟进任务，在原会话里发消息 / Track progress and reply in the same thread"></a>
+  &nbsp;
+  <a href="docs/images/iphone-results.png"><img src="docs/images/iphone-results.png" width="28%" alt="查看已完成任务的文字、图片和视频 / Review results, images and videos"></a>
+  <br>
+  <sub>看进度、读成果、在原会话里追问 / Track progress, review results and reply in the same thread</sub><br>
+  <sub>iPhone 模拟器 · 示例数据 / iOS Simulator · Sample data</sub>
+</p>
 
 <a id="zh"></a>
 
@@ -12,7 +35,7 @@
 
 用 iPhone 扫码连接 Mac 或 Linux 服务器，**看进度、读成果、在原会话里发消息**。Codex 继续在原来的设备上运行。
 
-请先单独安装支持 `cc-live-4` 的 **CodeTinue iPhone App**，再选择下面一种连接方式。
+以下步骤需要支持 `cc-live-4` 的 **CodeTinue iPhone 测试版**。
 
 ### Mac
 
@@ -45,7 +68,7 @@ Linux 默认只读。要发消息，请在配对命令末尾加 `--allow-send`�
 
 Scan a QR code to connect to your Mac or Linux server. **Check progress, read results and reply in the same thread.** Codex keeps running on the original machine.
 
-Install the separate **CodeTinue** iPhone app with `cc-live-4` support, then choose where Codex runs.
+These steps require the **CodeTinue iPhone beta** with `cc-live-4` support.
 
 ### Mac
 
