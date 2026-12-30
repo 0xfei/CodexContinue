@@ -17,11 +17,15 @@ The selected project name, thread names, status, timestamps, progress and latest
 | 消息 | 校验设备签名、目标和有效期，通过本地 Codex 提交。消息按原账户及项目的正常规则处理，可能触发工具调用 | 当前任务状态、提交回执和新成果。已进入 Codex 的内容可能保留在原会话 |
 | 连接 | 长期配对材料保存在本机钥匙串，应用支持目录保留安装标记。登录项负责恢复。临时目录用于操作回执与视频处理 | 邀请有效期约 2 分钟。长期配对可续期，临时连接最长 30 分钟。手机可保留已同步内容 |
 
-构建 14 新增长期配对时，在 Mac 核码并允许连接即授予查看会话与成果、继续已完成的会话、向进行中的开发会话追加需求和沿用原会话自动审批设置的权限。已有配对保留原授权范围。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
+兼容的长期配对设备可以查看当前轮次的题目与选项。用户提交的选择或文字会随原题发回支持的 Codex 会话，可能保存在原会话记录中。
+
+构建 15 新增长期配对时，在 Mac 核码并允许连接即授予查看会话与成果、继续已完成的会话、向进行中的开发会话追加需求和沿用原会话自动审批设置的权限。已有配对保留原授权范围。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
 
 CodeTinue 没有自建账号或任务同步服务。公共目录或中继可见 IP 地址、时间和流量大小。Mac 的「卸载」阻止此版本的新操作，不会删除手机副本、取消已在执行的 Codex 工作或撤销独立旧版授权。异常退出可能留下临时文件。[实现入口](docs/architecture.md)
 
-Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. In build 14, confirming a new persistent pairing on the Mac grants access to view sessions and results, continue completed threads, send to active development threads and reuse their automatic review settings. Existing grants retain their saved scope. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
+A compatible paired iPhone can display questions and choices from the current turn. Your selected or typed answer is sent with the question to the supported Codex session and may remain in its history.
+
+Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. In build 15, confirming a new persistent pairing on the Mac grants access to view sessions and results, continue completed threads, send to active development threads and reuse their automatic review settings. Existing grants retain their saved scope. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
 
 ### Mac 本地排队 / Mac queue
 

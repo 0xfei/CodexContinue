@@ -1,8 +1,8 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 14 的安装包和 Linux 客户端源码。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 15 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 14 release and Linux sources. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 15 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 
@@ -37,6 +37,7 @@ go vet ./...
 python3 -IB pilot/live/desktop/test_gate.py
 python3 -IB pilot/live/desktop/build.py "$work/output" --python-src "$work/Python-3.13.18"
 python3 -IB pilot/live/desktop/test_index.py "$work/output/CodeTinue.app"
+python3 -IB pilot/live/desktop/test_questions.py "$work/output/CodeTinue.app"
 printf '%s\n' "$work/output/CodeTinue.app"
 ```
 
@@ -48,11 +49,24 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 
 The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. The gate tests in `test_gate.py` use the same Mac source overlay as the app and run with the Go race detector. Never distribute a test build.
 
-### Mac 构建 14 / Mac build 14
+### Mac 构建 15 / Mac build 15
 
-请使用上面的 `build.py` 构建 Mac 版。脚本调用 macOS 的 `/usr/bin/patch`，依次将[富文本补丁](pilot/live/desktop/rich.patch)和[配对与续接补丁](pilot/live/desktop/native.patch)应用到三个 Go 文件的临时副本，通过 `go build -overlay` 编译进 Mac 服务。无需手动应用补丁。直接编译共享 Go 包会漏掉这些改动。请核对应用的 CFBundleShortVersionString 为 0.1.0，CFBundleVersion 和 CodeTinueVersion 均为 14。
+请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)和[问答补丁](pilot/live/desktop/questions.patch)，再通过 Go 的 `-overlay` 加载临时副本和[问答处理代码](pilot/live/desktop/questions.go.in)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
 
-Use `build.py` above for the Mac app. It applies the [formatted result patch](pilot/live/desktop/rich.patch) and [pairing and follow-up patch](pilot/live/desktop/native.patch) to temporary copies of `wire.go`, `main.go` and `remember.go` with `/usr/bin/patch`, then passes them to Go using `-overlay`. The shared sources stay unchanged. Check that CFBundleShortVersionString is 0.1.0 and both CFBundleVersion and CodeTinueVersion are 14. The bundled service test checks formatted results and compatibility with the original file list.
+Use `build.py` to include all Mac features. It applies the three patches above to temporary copies and adds the question handler through a Go overlay. The shared source files stay unchanged.
+
+核对版本 / Verify the build
+
+```sh
+info="$work/output/CodeTinue.app/Contents/Info.plist"
+test "$(plutil -extract CFBundleShortVersionString raw "$info")" = 0.1.0
+test "$(plutil -extract CFBundleVersion raw "$info")" = 15
+test "$(plutil -extract CodeTinueVersion raw "$info")" = 15
+```
+
+`test_questions.py` 使用构建产物中的服务脚本和合成问题，检查同名题目、电脑抢先回答、原轮结束、过期、权限和重复提交。无需配对。普通桌面独占会话仍需在电脑上回答。
+
+`test_questions.py` runs the bundled scripts against synthetic questions. It checks question identity, answers submitted first on the computer, turn changes, expiry, permissions and duplicate replies. No pairing is required. Questions in desktop sessions without a shared connection must be answered on the computer.
 
 ## 界面语言验证 / Language checks
 

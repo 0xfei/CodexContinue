@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE))
 import library
 from bridge import Bridge
 import next_turn
+import questions
 
 UUID=re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
 
@@ -49,6 +50,7 @@ class DesktopBridge(Bridge):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.native=next_turn.NativeQueue(self)
+        self.questions=questions.Questions(self)
 
     def close(self):
         try:self.native.abort()
@@ -122,6 +124,13 @@ class DesktopBridge(Bridge):
         op=ev["Op"]
         if op in ("queueAbort","receipt") and self.native.ident and ev.get("ID")==self.native.ident:
             return dict(Status=self.native.abort() if op=="queueAbort" else self.native.observe())
+        if op in ("submit","reserveAnswer") and ev.get("Kind")=="answer":
+            try:return self.questions.answer(ev)
+            except questions.ERRORS:return dict(Status="unverified")
+        if op=="answerReceipt" and ev.get("Value") in ("accepted","notSent"):
+            changed=self.db.execute("UPDATE claims SET state=? WHERE id=? AND revision LIKE 'question:%' AND state='unverified'",
+                                    (ev["Value"],ev["ID"]))
+            return dict(Status=ev["Value"] if changed.rowcount==1 else "unverified")
         if op=="reserveSteer":
             if library.millis()>=min(self.end,ev["Expires"]):return dict(Status="expired")
             self.lib.refresh(True)
@@ -143,6 +152,8 @@ class DesktopBridge(Bridge):
             result["Candidates"]=self.queue_candidates(result["View"])
         if op=="read" and ev.get("Value")=="input-1" and result["Status"]=="ok":
             result["Live"]=self.live_targets(result["View"])
+        if op=="read" and ev.get("QuestionScan") and result["Status"]=="ok":
+            result["QuestionRows"]=self.questions.project(result["View"],result.get("Live",[]),ev.get("QueueAccess",0))
         return result
 
 class Session:

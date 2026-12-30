@@ -1,0 +1,182 @@
+--- a/main.go
++++ b/main.go
+@@ -46,14 +46,15 @@
+-	Background  bool   `json:",omitempty"`
+-	QueueScan   bool   `json:",omitempty"`
+-	QueueAccess int    `json:",omitempty"`
+-	QueueKey    string `json:",omitempty"`
+-	Op          string
+-	Value       string
+-	ID          string
+-	Revision    string
+-	Kind        g.Kind
+-	Text        string
+-	Expires     int64
+-	Photo       []byte         `json:",omitempty"`
+-	ActionRef   string         `json:",omitempty"`
+-	Selected    *desktopTarget `json:",omitempty"`
++	Background   bool   `json:",omitempty"`
++	QuestionScan bool   `json:",omitempty"`
++	QueueScan    bool   `json:",omitempty"`
++	QueueAccess  int    `json:",omitempty"`
++	QueueKey     string `json:",omitempty"`
++	Op           string
++	Value        string
++	ID           string
++	Revision     string
++	Kind         g.Kind
++	Text         string
++	Expires      int64
++	Photo        []byte         `json:",omitempty"`
++	ActionRef    string         `json:",omitempty"`
++	Selected     *desktopTarget `json:",omitempty"`
+@@ -62,6 +63,7 @@
+-	Candidates []queueTarget
+-	Body       string
+-	Images     map[string][]byte
+-	Status     string
+-	View       *w.View
+-	Live       []desktopTarget // Local IPC only. Never copy into a wire response.
++	QuestionRows []string
++	Candidates   []queueTarget
++	Body         string
++	Images       map[string][]byte
++	Status       string
++	View         *w.View
++	Live         []desktopTarget // Local IPC only. Never copy into a wire response.
+@@ -107,0 +110 @@
++	questions   bool
+@@ -254,0 +258,8 @@
++	wantQuestions := q.Op == "read" && strings.HasPrefix(q.ID, "feed:question-1:")
++	if wantQuestions {
++		q.ID = "feed:" + strings.TrimPrefix(q.ID, "feed:question-1:")
++	}
++	detail := wantQuestions && strings.HasPrefix(q.ID, "feed:detail-1:")
++	if detail {
++		q.ID = "feed:" + strings.TrimPrefix(q.ID, "feed:detail-1:")
++	}
+@@ -266,0 +278,3 @@
++	}
++	if q.Op == "read" && strings.HasPrefix(q.ID, "feed:") {
++		s.questions = wantQuestions && s.durable != nil && (s.inputs || inputCode != "")
+@@ -309 +323,8 @@
+-	read := event{Op: "read"}
++	answering := q.Op != "read" && q.Command != nil && q.Command.Kind == g.Answer
++	if answering && (!s.questions || !s.inputs || s.durable == nil || access&(accessContinue|accessDesktop) != (accessContinue|accessDesktop) || len(q.Photo) != 0 || q.Command.ImageSHA256 != "") {
++		return status("denied")
++	}
++	read := event{Op: "read", QuestionScan: s.questions && (wantQuestions || answering)}
++	if read.QuestionScan {
++		read.QueueAccess = access
++	}
+@@ -312 +333 @@
+-	if attachDesktop != nil && (inputFeed || steering) {
++	if attachDesktop != nil && (inputFeed || steering || answering) {
+@@ -364,0 +386 @@
++	s.projectQuestions(v, read.QuestionScan, reply.QuestionRows, desktop != nil)
+@@ -437,0 +460,6 @@
++	if answering {
++		v = s.questionTarget(v, a)
++		if v == nil {
++			return status("expired")
++		}
++	}
+@@ -482,0 +511,6 @@
++	case "question":
++		if a.Kind != g.Answer {
++			return status("denied")
++		}
++		live.PendingRef, live.CanAnswer, live.SendText = v.ActionRef, true, true
++		preview = a.Text
+@@ -551,0 +586,11 @@
++	if answering {
++		ev.QueueAccess = access
++		if desktop != nil && reply.View.Current != nil {
++			for _, q := range reply.View.Current.Questions {
++				if q.Revision == a.Revision {
++					return status(desktop.submit(s, ev))
++				}
++			}
++		}
++		return status(s.call(ev).Status)
++	}
+--- a/remember.go
++++ b/remember.go
+@@ -138,0 +139 @@
++	s.questions = false
+--- a/wire.go
++++ b/wire.go
+@@ -126,0 +127,12 @@
++// Question is an individual, short-lived offer. The native question id stays on the Mac.
++type Question struct {
++	Title     string
++	Options   []string
++	CanAnswer bool
++	Until     int64
++	ThreadRef string `json:"threadRef"`
++	TurnRef   string `json:"turnRef"`
++	Revision  string `json:"revision"`
++	ActionRef string `json:"actionRef"`
++}
++
+@@ -128,4 +140,5 @@
+-	Queue   *Queue  `json:",omitempty"`
+-	History string  `json:",omitempty"`
+-	Updated int64   `json:",omitempty"`
+-	Videos  []Video `json:",omitempty"`
++	Questions []Question `json:",omitempty"`
++	Queue     *Queue     `json:",omitempty"`
++	History   string     `json:",omitempty"`
++	Updated   int64      `json:",omitempty"`
++	Videos    []Video    `json:",omitempty"`
+--- a/desktop_darwin.go
++++ b/desktop_darwin.go
+@@ -4,0 +5 @@
++	g "continue.local/readout/internal/guidance"
+@@ -13,0 +15 @@
++	"strings"
+@@ -263,0 +266,30 @@
++	if ev.Kind == g.Answer {
++		t := slot.target
++		_, ref, ok := strings.Cut(ev.ActionRef, ":")
++		if !ok || ref == "" || ev.Expires <= time.Now().UnixMilli() || d.pid != slot.pid || d.inode != slot.inode {
++			return "expired"
++		}
++		deadline := time.Now().Add(4 * time.Second)
++		if exp := time.UnixMilli(ev.Expires); exp.Before(deadline) {
++			deadline = exp
++		}
++		ctx, cancel := context.WithDeadline(context.Background(), deadline)
++		defer cancel()
++		if !d.active(ctx, t) {
++			return "expired"
++		}
++		ev.Op, ev.Selected, ev.ActionRef = "reserveAnswer", &t, ref
++		res := s.call(ev)
++		if res.Status != "reserved" || res.Body == "" {
++			return "expired"
++		}
++		if ctx.Err() != nil {
++			return "unverified"
++		}
++		var ack struct{ TurnID string }
++		input := []map[string]string{{"type": "text", "text": res.Body}}
++		if !d.call(ctx, "turn/steer", map[string]any{"threadId": t.Thread, "expectedTurnId": t.Turn, "clientUserMessageId": ev.ID, "input": input}, &ack) || ack.TurnID != t.Turn {
++			return "unverified"
++		}
++		return s.call(event{Op: "answerReceipt", ID: ev.ID, Value: "accepted"}).Status
++	}
+--- a/guard.go
++++ b/guard.go
+@@ -27,0 +28 @@
++	Answer   Kind = "answer"
+@@ -56 +57 @@
+-	RequestRef                                          string // present only for an approval
++	RequestRef                                          string // present for an approval or a question
+@@ -66,0 +68 @@
++	CanAnswer                                            bool
+@@ -143,0 +146,4 @@
++	case Answer:
++		if !c.CanAnswer || c.Idle || c.PendingRef == "" || c.PendingRef != o.RequestRef || c.PendingRef != a.ActionRef || !c.SendText || a.Text != o.Preview || a.ImageSHA256 != "" {
++			return ErrDenied
++		}

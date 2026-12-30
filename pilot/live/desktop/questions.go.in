@@ -1,0 +1,94 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"time"
+
+	g "continue.local/readout/internal/guidance"
+	w "continue.local/readout/pilot/live/wire"
+)
+
+// Redact before serialization. Never infer permission to answer from CanEdit
+// or from being able to see a question. Issuance is scoped to one live row.
+func (s *Gate) projectQuestions(v *w.View, enabled bool, external []string, connected bool) {
+	var visible []w.Question
+	now := time.Now().UnixMilli()
+	project := func(r *w.Row) {
+		if !enabled || !r.Job || (v.Phase != "feed" && v.Phase != "running") || v.Mode == "readFailed" {
+			r.Questions = nil
+			return
+		}
+		needsOwner := false
+		for _, ref := range external {
+			if ref == r.Revision {
+				needsOwner = true
+			}
+		}
+		valid := r.Questions[:0]
+		for _, q := range r.Questions {
+			if q.Until <= now || q.Title == "" || q.Revision == "" || q.ThreadRef == "" || q.TurnRef == "" {
+				continue
+			}
+			if q.Until > v.Until {
+				q.Until = v.Until
+			}
+			if needsOwner {
+				if !connected || r != v.Current || !r.CanEdit || r.Blocked != "" || s.slot.target.Revision != r.Revision || s.slot.actionRef == "" {
+					q.CanAnswer = false
+				} else if q.CanAnswer {
+					// Any change of the original process invalidates pending signatures.
+					sum := sha256.Sum256([]byte(s.slot.actionRef + ":" + q.ActionRef))
+					q.ActionRef = hex.EncodeToString(sum[:]) + ":" + q.ActionRef
+				}
+			}
+			if v.Mode == "partial" || !q.CanAnswer || q.ActionRef == "" || s.rights()&(accessContinue|accessDesktop) != (accessContinue|accessDesktop) {
+				q.CanAnswer = false
+				q.ActionRef = ""
+			}
+			valid = append(valid, q)
+			visible = append(visible, q)
+		}
+		r.Questions = valid
+	}
+	for i := range v.Rows {
+		project(&v.Rows[i])
+	}
+	if v.Current != nil {
+		project(v.Current)
+	}
+	if len(visible) > 0 {
+		data, _ := json.Marshal(visible)
+		h := sha256.Sum256(append([]byte(v.Revision+"#question-1:"), data...))
+		v.Revision = hex.EncodeToString(h[:])
+	}
+}
+
+func (s *Gate) questionTarget(v *w.View, a g.Action) *w.View {
+	var target *w.View
+	matches := 0
+	check := func(row w.Row) {
+		for _, q := range row.Questions {
+			if a.Revision != q.Revision {
+				continue
+			}
+			matches++
+			if !q.CanAnswer || q.ActionRef == "" {
+				continue
+			}
+			target = &w.View{Phase: "question", Until: q.Until, ActionRef: q.ActionRef, Target: g.Target{
+				BindingID: s.grantID, Generation: s.generation(), ThreadRef: q.ThreadRef, TurnRef: q.TurnRef, Revision: q.Revision}}
+		}
+	}
+	for _, row := range v.Rows {
+		check(row)
+	}
+	if v.Current != nil {
+		check(*v.Current)
+	}
+	if matches != 1 {
+		return nil
+	}
+	return target
+}

@@ -16,7 +16,7 @@ Linux queries Codex App Server over private stdio. The controller fetches tasks 
 
 ## Mac
 
-Mac 0.1.0（构建 14）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.1.0（构建 15）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
@@ -41,6 +41,12 @@ A paired phone with view access can request rich text for a completed result. Th
 [原生直连](../pilot/live/mac/desktop_darwin.go)只尝试当前用户已有的本机服务。提交前复核原进程、线程、工作目录、权限配置、轮次和设备签名。无法确认、原服务独占或权限不受支持时保持锁定。只发送一次带有 `expectedTurnId` 的 `turn/steer`。不接管会话，不排入下一轮。回执 `accepted` 仅表示原宿主已接收。
 
 The Mac stores the grant in Keychain and verifies device proof on reconnect. New persistent pairings authorize viewing, continuing completed threads, sending to active development threads and reusing the original automatic review settings in one confirmation. Existing grants keep their saved scope. Direct follow-ups require an accessible original App Server. The host rechecks the active turn and submits once. An accepted receipt confirms delivery only. No hooks or MCP plugin are installed.
+
+### 原题问答 / In-turn questions
+
+长期配对的兼容手机通过 `question-1` 获取运行中会话的[题目与选项](../pilot/live/desktop/questions.py)。每题最长显示 15 分钟。回答前，Mac 复核设备授权、当前会话、轮次、问题标识和选项所属的题目。手机主动提交后，[问答处理代码](../pilot/live/desktop/questions.go.in)与[Mac 补丁](../pilot/live/desktop/questions.patch)将签名答案交给原宿主。`accepted` 表示原宿主已接收。回执不明时只查询原提交，不自动重发。无法连接原宿主时仅显示问题。
+
+Compatible iPhones can display questions and choices from the active turn for up to 15 minutes. The Mac checks the device grant, thread, turn and question before sending a signed reply to the original host. Without that connection, questions are read-only. Replies never start another turn, enter the queue or grant approval.
 
 ### 已完成会话续接 / Completed threads
 

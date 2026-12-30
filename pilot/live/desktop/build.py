@@ -12,13 +12,16 @@ def run(*args,**kw):
 
 def mac_overlay(tmp):
     """Compile Mac-only request handling without changing the Linux host inputs."""
-    sources=(LIVE/"wire/wire.go",LIVE/"mac/main.go",LIVE/"mac/remember.go")
+    sources=(LIVE/"wire/wire.go",LIVE/"mac/main.go",LIVE/"mac/remember.go",
+             LIVE/"mac/desktop_darwin.go",ROOT/"internal/guidance/guard.go")
     replacements={}
     for src in sources:
         copy=tmp/src.name
         shutil.copyfile(src,copy)
         replacements[str(src)]=str(copy)
-    for patch in ("rich.patch","native.patch"):
+    # Keep the question handler out of the shared package on other targets.
+    replacements[str(LIVE/"mac/questions.go")]=str(HERE/"questions.go.in")
+    for patch in ("rich.patch","native.patch","questions.patch"):
         subprocess.run(["/usr/bin/patch","-s","-t","-F","0","-p1","-i",HERE/patch],
                        cwd=tmp,check=True,timeout=15)
     overlay=tmp/"mac.json"
@@ -49,7 +52,7 @@ def build(tmp,out,python_src):
         Label="local.codetinue.live.login",BundleProgram="Contents/MacOS/CodeTinue",
         ProgramArguments=["CodeTinue","--background"],RunAtLoad=True)))
     shutil.copyfile(ROOT/"LICENSE",resources/"LICENSE")
-    for name in ("library.py","bridge.py","service.py","service_base.py","next_turn.py","live_client.py"):
+    for name in ("library.py","bridge.py","service.py","service_base.py","next_turn.py","live_client.py","questions.py"):
         shutil.copyfile(HERE/name,resources/name)
     sys.path.insert(0,str(HERE))
     from embed import embed
@@ -65,7 +68,7 @@ def build(tmp,out,python_src):
     # Keep it monotonic across the public version reset to 0.1.0.
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="14",CodeTinueVersion="14",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="15",CodeTinueVersion="15",
         CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
         CFBundleShortVersionString="0.1.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"
