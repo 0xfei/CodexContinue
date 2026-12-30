@@ -15,9 +15,9 @@
 
 ## 为什么选 CodeTinue？ · [English](#en)
 
-- **手机端通常不需要翻墙。** 扫码连接 Mac 或 Linux，优先直连，必要时走中继。
-- **不用翻聊天记录。** 进行中和最近完成分开显示。看完最新成果，直接在原会话追问。
-- **按需看成果。** 长文先看摘要。Mac 支持图片、音视频和文档下载，Linux 支持文字。
+- **不需要翻墙。** 扫码连接 Mac 或 Linux，优先直连，必要时走公共中继。
+- **不用翻聊天记录。** 进行中和最近完成分开显示，看完最新成果，直接在原会话追问。
+- **按需看成果。** 长文先看摘要，Mac 支持图片、音视频和文档下载，Linux 支持文字。
 - **端到端加密。** 核码后才共享，随时可撤销。CodeTinue 不在云端保存任务或对话，手机可保留已同步内容。
 - **无需额外登录。** iPhone、Mac 和 Linux 均无需登录 CodeTinue。电脑沿用已有的 Codex 登录，手机扫码核对即可。
 
@@ -30,7 +30,6 @@
   &nbsp;
   <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="38%" align="middle" alt="Mac · 已授权设备、长期授权和上次通信"></a>
   <br>
-  <sub>iPhone 模拟器与 Mac · 示例数据 · 点击放大</sub>
 </p>
 
 ## 安装与使用
@@ -76,7 +75,6 @@
   &nbsp;
   <a href="docs/images/mac-devices-en.png"><img src="docs/images/mac-devices-en.png" width="47%" align="middle" alt="Mac · Authorized devices, persistent pairing and last activity"></a>
   <br>
-  <sub>Sample data · iOS Simulator and Mac. Click to enlarge.</sub>
 </p>
 
 ## Setup
