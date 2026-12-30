@@ -16,7 +16,7 @@ Linux queries Codex App Server over private stdio. The controller fetches tasks 
 
 ## Mac
 
-Mac 0.1.0（构建 11）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.1.0（构建 12）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |

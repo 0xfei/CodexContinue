@@ -1,8 +1,8 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 11 的安装包和 Linux 客户端源码。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 12 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 11 release and Linux sources. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 12 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 

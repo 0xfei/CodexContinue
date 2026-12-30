@@ -8,7 +8,7 @@
 
 ## Mac
 
-Mac 与 Linux 仅维护 `cc-live-4`。Mac 正式版使用标签 `v0.1.0`，对应内部构建 11。
+Mac 与 Linux 仅维护 `cc-live-4`。Mac 正式版使用标签 `v0.1.0`，对应内部构建 12。
 
 1. 同步递增 CFBundleVersion 和兼容旧安装器的 CodeTinueVersion，公开版本使用 CFBundleShortVersionString，核对中英文 README 的下载和校验链接、系统要求、授权范围与更新说明。只从独立仓库提交，排除手机源码、日志、用户路径、设备资料和签名材料。
 2. 按[构建说明](BUILD.md)从干净检出目录验证编译、Go 测试、静态检查和合成索引恢复。核对内置资源、第三方声明与运行时许可。共享网关变更还要验证 Linux 两个架构。
