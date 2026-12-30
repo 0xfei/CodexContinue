@@ -33,7 +33,8 @@ def build(tmp,out,python_src):
     ident="local.codetinue.live"
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="6",CodeTinueVersion="0.3.0",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="7",CodeTinueVersion="0.3.0",
+        CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
         CFBundleShortVersionString="0.3.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"
     flags=["xcrun","swiftc","-Osize","-module-cache-path",tmp/"modules","-target","arm64-apple-macosx26.0"]

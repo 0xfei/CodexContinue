@@ -1,16 +1,18 @@
 # CodeTinue for Linux
 
-[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.3)
+[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.4)
 
 | `uname -m` | 安装包 / Archive | 校验 / Checksum |
 | --- | --- | --- |
-| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-amd64.tar.gz.sha256) |
-| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-arm64.tar.gz.sha256) |
+| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-amd64.tar.gz.sha256) |
+| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-arm64.tar.gz.sha256) |
 
 <a id="zh"></a>
 ## 在服务器上连接 iPhone
 
-**升级到第 3 构建** 请在旧终端按 Ctrl+C 停止共享，用新目录解压整包。不要混用两个版本的程序。升级后请重新扫码核码。
+按 `LC_ALL`、`LC_MESSAGES`、`LANG` 的顺序选取首个非空值。中文环境显示简体中文，其他环境显示英文。查询状态时使用当前终端的语言。
+
+**升级到第 4 构建** 请在旧终端按 Ctrl+C 停止共享，用新目录解压整包。不要混用两个版本的程序。升级后请重新扫码核码。
 
 使用服务器上已登录 Codex CLI 的普通用户。另需支持 `cc-live-4` 的 CodeTinue iPhone App，需单独安装。无需 Mac、图形桌面、Go 或 Python。建议先用测试手机和不含敏感内容的项目，避免覆盖已有连接。
 
@@ -26,7 +28,7 @@
     aarch64) arch=arm64 ;;
     *) echo "Unsupported architecture" >&2; exit 1 ;;
   esac
-  name="CodeTinue-0.3.0-linux.3-$arch"
+  name="CodeTinue-0.3.0-linux.4-$arch"
   sha256sum -c "$name.tar.gz.sha256"
   mkdir -m 700 "$name"
   tar -xzf "$name.tar.gz" --strip-components=1 -C "$name"
@@ -66,7 +68,9 @@
 <a id="en"></a>
 ## Connect over SSH
 
-**Upgrading to build 3?** Stop sharing with Ctrl+C, unpack the entire new archive into a separate directory and pair again. Keep the client and its host on the same version.
+The CLI checks `LC_ALL`, `LC_MESSAGES` and `LANG` in that order. The first nonempty value selects Simplified Chinese for Chinese locales and English otherwise. Each terminal can check status in its own language.
+
+**Upgrading to build 4?** Stop sharing with Ctrl+C, unpack the entire new archive into a separate directory and pair again. Keep the client and its host on the same version.
 
 Use the non-root Linux account that normally runs your signed-in Codex CLI. You also need a separately installed CodeTinue iPhone app supporting `cc-live-4`. No Mac, graphical desktop, Go or Python is required. Start with a spare device and a non-sensitive workspace.
 

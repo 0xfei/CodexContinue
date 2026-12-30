@@ -1,6 +1,6 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。Mac 第 6 构建用 `v0.3.0-mac.6`，Linux 第 3 构建用 `v0.3.0-linux.3`。两个平台分开发布。
+按发布标签检出对应版本，再运行以下构建命令。Mac 第 7 构建用 `v0.3.0-mac.7`，Linux 第 4 构建用 `v0.3.0-linux.4`。两个平台分开发布。
 
 Check out the matching tag before rebuilding a published artifact. Mac and Linux share a protocol but have independent release tags. A build from main can differ from a previously published archive.
 
@@ -25,7 +25,7 @@ Outputs are in `dist/linux/`. Extract the Linux-only source ZIP into an empty di
 
 # 构建 CodeTinue 0.3.0 · Build the Mac app
 
-普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.6)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
+普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.7)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
 
 ```sh
 set -eu
@@ -46,3 +46,9 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 索引测试仅在临时目录中运行，使用合成会话和应用内的解释器，覆盖缺失的 WAL 辅助文件、锁竞争、权限错误、坏记录、空列表和读取恢复。测试不需要配对。
 
 The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. For the gate and signature tests, run `go test -tags localtest ./pilot/live/mac ./internal/guidance`. Never distribute a test build.
+
+## 界面语言验证 / Language checks
+
+运行 `python3 -IB pilot/live/desktop/render.py "$work/screens" en zh-Hans zh-Hant fr`，在临时目录检查中英文窗口和英文回退。使用模拟设备，不改变系统语言。
+
+The renderer uses a simulated device and per-process language settings. It does not start pairing or change your system preferences.

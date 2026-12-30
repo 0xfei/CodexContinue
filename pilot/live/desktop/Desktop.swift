@@ -66,7 +66,7 @@ private struct FirstPairCard: View {
 
   private var disclosure: some View {
     VStack(alignment: .leading, spacing: 12) {
-      row("list.bullet", "本次连接最长 30 分钟。iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，并向可继续的会话发送消息。", primary: true)
+      row("list.bullet", ui("本次连接最长 30 分钟。iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，并向可继续的会话发送消息。", "For up to 30 minutes, this iPhone can see your Mac’s name, usage, progress, results and media previews from the last 24 hours. It can download documents, original photos, audio, video and files linked via HTTPS in results, and send messages to eligible threads."), primary: true)
       // Only the integrated status-only build with offline caching and a
       // standalone revoke action may present the full v0.2.0 disclosure.
       #if STATUS_CACHE_V2
@@ -76,19 +76,19 @@ private struct FirstPairCard: View {
         HStack(spacing: 9) {
           Image(systemName: expanded ? "chevron.down" : "chevron.right")
             .font(.system(size: 11, weight: .semibold)).frame(width: 23)
-          Text("了解更多")
+          Text(ui("了解更多", "Learn more"))
         }.frame(height: 24).contentShape(Rectangle())
       }.buttonStyle(.plain).foregroundStyle(Color(red: 0.024, green: 0.4, blue: 0.88))
-        .accessibilityValue(expanded ? "已展开" : "已收起")
+        .accessibilityValue(expanded ? ui("已展开", "Expanded") : ui("已收起", "Collapsed"))
       if expanded {
-        row("folder", "使用你的 Codex 登录和额度。手机解锁后即可操作。仅支持处理特定的单次权限请求。")
-        row("globe", "公共目录和中继可能看到 IP 地址、连接时间和流量大小。")
+        row("folder", ui("使用你的 Codex 登录和额度。手机解锁后即可操作。仅支持处理特定的单次权限请求。", "Uses your Codex account and quota. Anyone with your unlocked phone can act. Only certain one-time approvals are supported."))
+        row("globe", ui("公共目录和中继可能看到 IP 地址、连接时间和流量大小。", "Public directories and relays may see IP addresses, connection times and traffic volume."))
         #if STATUS_CACHE_V2
         row("lock", "退出 Codex 后仍可共享。\n在 Mac 上点「撤销手机授权」即可停止。")
         #elseif RESIDENT_LAB
         row("lock", "仅共享本机模拟任务。关闭配对窗口后仍可读取，直到停止测试或撤销授权。")
         #else
-        row("lock", "点击菜单栏蜜蜂图标，选择「卸载」可撤销全部授权。")
+        row("lock", ui("点击菜单栏蜜蜂图标，选择「卸载」可撤销全部授权。", "Click the bee in the menu bar and choose Uninstall to revoke all access."))
         #endif
       }
     }.font(.system(size: 13.5)).padding(.top, 18)
@@ -107,7 +107,7 @@ private struct FirstPairCard: View {
         .multilineTextAlignment(.center).padding(.top, 13)
       if step == .approve {
         Text(verbatim: value).font(.system(size: 27, weight: .semibold, design: .monospaced))
-          .tracking(0.68).fixedSize().padding(.top, 16).accessibilityLabel("确认码 " + value)
+          .tracking(0.68).fixedSize().padding(.top, 16).accessibilityLabel(ui("确认码 ", "Verification code ") + value)
       }
       Text(step.copy.1).font(.system(size: 14)).foregroundStyle(muted)
         .multilineTextAlignment(.center).padding(.top, step == .approve ? 14 : 9)
@@ -118,8 +118,8 @@ private struct FirstPairCard: View {
         Image(decorative: qr, scale: 1).interpolation(.none)
           .frame(width: 264, height: 264).background(.white)
           .overlay(RoundedRectangle(cornerRadius: 13).stroke(rule.opacity(0.55)))
-          .padding(.top, 17).accessibilityLabel("配对二维码")
-        Text("2 分钟内有效。请勿截图或转发。").font(.system(size: 14))
+          .padding(.top, 17).accessibilityLabel(ui("配对二维码", "Pairing QR code"))
+        Text(ui("2 分钟内有效。请勿截图或转发。", "Valid for 2 minutes. Don’t screenshot or share.")).font(.system(size: 14))
           .foregroundStyle(muted).padding(.top, 14)
       } else if step == .approve {
         Rectangle().fill(rule).frame(height: 1).padding(.top, 19)
@@ -173,10 +173,10 @@ private enum Step:String {
   case qr, approve, connecting, active
   var copy:(String,String,String,String?) {
     switch self {
-    case .connecting: return ("正在连接…","请在 iPhone 上保持 CodeTinue 打开。","取消",nil)
-    case .qr: return ("连接 iPhone","在 iPhone 上打开 CodeTinue，点「扫码连接」。","取消",nil)
-    case .approve: return ("允许这台 iPhone 连接吗？","请确认配对由你发起，且两端确认码一致。","拒绝","允许连接")
-    case .active: return ("iPhone 已连接","可以在 iPhone 上继续工作了。","完成",nil)
+    case .connecting: return (ui("正在连接…", "Connecting…"),ui("请在 iPhone 上保持 CodeTinue 打开。", "Keep CodeTinue open on your iPhone."),ui("取消", "Cancel"),nil)
+    case .qr: return (ui("连接 iPhone", "Connect your iPhone"),ui("在 iPhone 上打开 CodeTinue，点「扫码连接」。", "Open CodeTinue on your iPhone and tap Scan to Connect."),ui("取消", "Cancel"),nil)
+    case .approve: return (ui("允许这台 iPhone 连接吗？", "Allow this iPhone to connect?"),ui("请确认配对由你发起，且两端确认码一致。", "Only allow this if you started pairing and the codes on both devices match."),ui("拒绝", "Deny"),ui("允许连接", "Allow connection"))
+    case .active: return (ui("iPhone 已连接", "iPhone connected"),ui("可以在 iPhone 上继续工作了。", "You can continue working on your iPhone."),ui("完成", "Done"),nil)
     }
   }
 }
@@ -245,6 +245,10 @@ struct InstallCopy {
     }
 }
 
+// macOS resolves the app language from the user's preferred languages.
+private let useChinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+private func ui(_ zh: String, _ en: String) -> String { useChinese ? zh : en }
+
 // Compiled with the same SwiftUI cards as the live phone pilot.
 private final class Channel {
     static let executable=bundle.bundleURL.appendingPathComponent("Contents/Helpers/Service")
@@ -300,15 +304,15 @@ private enum HomeState: String,CaseIterable {
     case idle, preparing, linked, removed, expired, failed, copyFailed, unavailable, stopping
     var text:String {
         switch self {
-        case .idle:return "安装后，使用 CodeTinue 扫码连接。"
-        case .preparing:return "正在生成二维码…"
-        case .linked:return "已授权 1 台设备。重新扫码并确认后，将替换当前授权。"
-        case .removed:return "已卸载。本应用的所有授权均已撤销。"
-        case .expired:return "二维码已过期。点「安装」重新扫码。"
-        case .failed:return "连接未完成。请检查网络和 Codex 后重试。"
-        case .copyFailed:return "无法保存到「应用程序」。请检查同名应用和写入权限。"
-        case .unavailable:return "无法启动连接服务。请重新下载完整的 CodeTinue。"
-        case .stopping:return "正在断开连接…"
+        case .idle:return ui("安装后，使用 CodeTinue 扫码连接。", "After installing, scan the QR code with CodeTinue.")
+        case .preparing:return ui("正在生成二维码…", "Preparing the QR code…")
+        case .linked:return ui("已授权 1 台设备。重新扫码并确认后，将替换当前授权。", "One device authorized. Scan and confirm again\nto replace this authorization.")
+        case .removed:return ui("已卸载。本应用的所有授权均已撤销。", "Uninstalled. All authorizations for this app were revoked.")
+        case .expired:return ui("二维码已过期。点「安装」重新扫码。", "QR code expired. Click Install to scan again.")
+        case .failed:return ui("连接未完成。请检查网络和 Codex 后重试。", "Couldn’t connect. Check your network and Codex, then try again.")
+        case .copyFailed:return ui("无法保存到「应用程序」。请检查同名应用和写入权限。", "Can’t save to Applications. Check for an existing copy and make sure you can write to the folder.")
+        case .unavailable:return ui("无法启动连接服务。请重新下载完整的 CodeTinue。", "Can’t start the connection service. Download CodeTinue again.")
+        case .stopping:return ui("正在断开连接…", "Disconnecting…")
         }
     }
 }
@@ -320,9 +324,9 @@ private struct DevicePanel: View {
         let device = channel.flatMap { $0.isAuthorized(at: now) ? $0 : nil }
         VStack(alignment:.leading, spacing:10) {
             HStack {
-                Text("移动设备").font(.system(size:13,weight:.semibold))
+                Text(ui("移动设备", "Mobile devices")).font(.system(size:13,weight:.semibold))
                 Spacer()
-                Text(device == nil ? "0 台" : "1 台").foregroundStyle(.secondary)
+                Text(device == nil ? ui("0 台", "0") : ui("1 台", "1")).foregroundStyle(.secondary)
             }
             HStack(spacing:12) {
                 Image(systemName:"iphone").font(.system(size:24)).frame(width:24).foregroundStyle(.secondary)
@@ -332,18 +336,18 @@ private struct DevicePanel: View {
                     VStack(alignment:.leading, spacing:5) {
                         HStack(spacing:5) {
                             Text("iPhone · " + device.label).font(.system(size:14, weight:.semibold))
-                                .help("编号仅用于区分本次授权。")
+                                .help(ui("编号仅用于区分本次授权。", "This ID identifies only this authorization."))
                             Spacer()
                             Circle().fill(quiet ? Color.gray : Color.green).frame(width:7,height:7)
-                            Text(quiet ? "暂未响应" : "近期活跃").font(.system(size:12)).foregroundStyle(.secondary)
+                            Text(quiet ? ui("暂未响应", "No recent activity") : ui("近期活跃", "Recently active")).font(.system(size:12)).foregroundStyle(.secondary)
                         }
-                        let elapsed = quiet ? "\(age/60) 分钟前" : (age == 0 ? "刚刚" : "\(age) 秒前")
+                        let elapsed = quiet ? ui("\(age/60) 分钟前", "\(age/60)m ago") : (age == 0 ? ui("刚刚", "Just now") : ui("\(age) 秒前", "\(age)s ago"))
                         let end = device.expires.formatted(date:.omitted, time:.shortened)
-                        Text("上次通信 \(elapsed)  ·  授权至 \(end)")
+                        Text(ui("上次通信 \(elapsed)  ·  授权至 \(end)", "Last contact \(elapsed)  ·  Expires \(end)"))
                             .font(.system(size:12)).monospacedDigit().foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("暂无已授权的移动设备").foregroundStyle(.secondary)
+                    Text(ui("暂无已授权的移动设备", "No authorized mobile devices")).foregroundStyle(.secondary)
                     Spacer()
                 }
             }.padding(.horizontal,14).frame(height:68)
@@ -366,24 +370,24 @@ private struct Home:View {
                 Image(nsImage:bee).resizable().interpolation(.high).frame(width:66,height:66)
             }
             Text("CodeTinue").font(.system(size:23,weight:.bold)).padding(.top,5)
-            Text("用 iPhone 查看 Codex 进展和成果，\n向原会话发送消息。")
+            Text(ui("用 iPhone 查看 Codex 进展和成果，\n向原会话发送消息。", "Track Codex progress and results on iPhone.\nReply in the original thread."))
                 .font(.system(size:14)).lineSpacing(3).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).padding(.top,10)
             Text(state.text).font(.system(size:13)).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).frame(minHeight:36).padding(.vertical,6)
             HStack(spacing:12) {
-                Button(action:uninstall) {Text("卸载").frame(maxWidth:.infinity)}
+                Button(action:uninstall) {Text(ui("卸载", "Uninstall")).frame(maxWidth:.infinity)}
                     .disabled(channel == nil || state == .stopping)
-                    .help("断开所有连接并撤销本应用的全部授权，保留 Codex 会话。")
-                Button(action:install) {Text("安装").frame(maxWidth:.infinity)}
+                    .help(ui("断开所有连接并撤销本应用的全部授权，保留 Codex 会话。", "Disconnect and revoke all access for this app. Your Codex sessions will be kept."))
+                Button(action:install) {Text(ui("安装", "Install")).frame(maxWidth:.infinity)}
                     .buttonStyle(.borderedProminent)
                     .disabled(state == .preparing || state == .stopping)
                 Button(action:toggle) {
                     HStack(spacing:4) {
-                        Text("已授权设备").fixedSize()
+                        Text(ui("已授权设备", "Authorized devices")).fixedSize()
                         Image(systemName:expanded ? "chevron.up" : "chevron.down")
                             .font(.system(size:10,weight:.semibold))
                     }.frame(maxWidth:.infinity)
-                }.accessibilityValue(expanded ? "已展开" : "已收起")
+                }.accessibilityValue(expanded ? ui("已展开", "Expanded") : ui("已收起", "Collapsed"))
             }.controlSize(.large)
             if expanded {
                 TimelineView(.periodic(from: .now, by: 1)) { tick in

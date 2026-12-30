@@ -86,13 +86,13 @@ func startRPC(ctx context.Context, dir string) (*rpc, error) {
 	}()
 	if r.call("initialize", object{"clientInfo": object{"name": "codetinue_linux", "version": version}, "capabilities": object{"experimentalApi": true}}, nil) != nil || r.send.Encode(object{"method": "initialized", "params": object{}}) != nil {
 		cancel()
-		return nil, errors.New("无法初始化 Codex App Server")
+		return nil, errors.New(tr("无法初始化 Codex App Server", "Could not start the Codex App Server."))
 	}
 	return r, nil
 }
 func (r *rpc) close() { r.cancel(); <-r.done }
 
-var errRPC = errors.New("Codex 拒绝或未能完成请求")
+var errRPC = errors.New(tr("Codex 拒绝或未能完成请求", "Codex declined the request or could not complete it."))
 
 func (r *rpc) call(method string, params object, out any) error {
 	r.next++

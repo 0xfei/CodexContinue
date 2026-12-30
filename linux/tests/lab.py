@@ -44,33 +44,40 @@ Model.do_POST = with_progress
 with lab(private=True) as s:
     work = s.root/"work"
     env = dict(s.env, CT_ISOLATED_FIXTURE="1", PATH=os.environ["PATH"])
-    def run(*args):
-        return subprocess.check_output([cli, *args], cwd=work, env=env, timeout=10)
+    def run(*args, lang="zh_CN.UTF-8"):
+        return subprocess.check_output([cli, *args], cwd=work, env=dict(env,LC_ALL=lang), timeout=10)
     assert "Codex CLI" in run("doctor").decode()
+    assert "Found the Codex CLI" in run("doctor",lang="C").decode()
+    assert "Show authorized devices" in run("--help",lang="en_US.UTF-8").decode()
+    assert "查看已授权设备" in run("--help").decode()
     child = subprocess.run([cli, "pair", "--project", "."], cwd=work, env=env, capture_output=True)
     assert child.returncode and not child.stdout
-    master, slave = pty.openpty()
-    termios.tcsetwinsize(slave, (100, 180))
-    with subprocess.Popen([cli,"pair","--project","."],cwd=work,env=env,stdin=slave,stdout=slave,stderr=slave) as proc:
-        try:
-            output = b""
-            until = time.monotonic()+15
-            while time.monotonic()<until and proc.poll() is None:
-                if select.select([master],[],[],.25)[0]:
-                    output += os.read(master,65536)
-                    if output.count(b"\x1b[30;107m")>20:
-                        break
-            assert b"\x1b[30;107m" in output and b"cc-live-4:" not in output, "missing QR"
-            assert "等待配对" in run("status").decode()
-            run("revoke")
-            assert proc.wait(timeout=5)==0
-            assert "没有共享" in run("status").decode()
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-            os.close(slave)
-            os.close(master)
-    print("PASS terminal QR, non-tty refusal, status and local revoke",flush=True)
+    for lang, prompt in (("en_US.UTF-8", "Scan with CodeTinue"), ("zh_CN.UTF-8", "用 CodeTinue 扫码")):
+        master, slave = pty.openpty()
+        termios.tcsetwinsize(slave, (100, 180))
+        with subprocess.Popen([cli,"pair","--project","."],cwd=work,env=dict(env,LC_ALL=lang),stdin=slave,stdout=slave,stderr=slave) as proc:
+            try:
+                output = b""
+                until = time.monotonic()+15
+                while time.monotonic()<until and proc.poll() is None:
+                    if select.select([master],[],[],.25)[0]:
+                        output += os.read(master,65536)
+                        if output.count(b"\x1b[30;107m")>20:
+                            break
+                assert b"\x1b[30;107m" in output and b"cc-live-4:" not in output, "missing QR"
+                assert prompt.encode() in output, "wrong language for QR instructions"
+                assert "等待配对" in run("status").decode()
+                assert "Waiting to pair" in run("status",lang="en_US.UTF-8").decode()
+                assert "Stop request sent" in run("revoke",lang="en_US.UTF-8").decode()
+                assert proc.wait(timeout=5)==0
+                assert "没有共享" in run("status").decode()
+                assert "No active sharing" in run("status",lang="C").decode()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                os.close(slave)
+                os.close(master)
+    print("PASS English and Chinese terminal QR and status, non-tty refusal, status and local revoke",flush=True)
     s.actions.put("LINUX READY")
     s.desktop.finish(s.tid,s.desktop.start(s.tid,"ORIGINAL_LINUX_CONTEXT"))
     s.desktop.close()

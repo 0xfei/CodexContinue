@@ -30,7 +30,7 @@
   &nbsp;
   <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="38%" align="middle" alt="Mac · 已授权设备、上次通信和授权到期时间"></a>
   <br>
-  <sub>iPhone 模拟器与 Mac 构建 6 · 示例数据 · 点击放大</sub>
+  <sub>iPhone 模拟器与 Mac · 示例数据 · 点击放大</sub>
 </p>
 
 **已授权设备**　Mac 点最右侧的「已授权设备」。Linux 在同一用户的另一个终端查看。
@@ -47,11 +47,13 @@ iPhone · 7C3A    近期活跃
 
 ## 安装与使用
 
+Mac 启动时跟随系统偏好语言，Linux 跟随当前终端。中文环境显示简体中文，其他语言默认显示英文。
+
 **iPhone** 版计划近期上架 App Store，下载链接将在这里公布。目前需使用支持 `cc-live-4` 的测试版。
 
 ### Mac
 
-1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.6/CodeTinue-0.3.0-6-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
+1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.7/CodeTinue-0.3.0-7-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
 2. 用 iPhone 扫码，核对两端确认码后点「允许连接」。共享当前用户各项目中受支持的会话。点菜单栏蜜蜂可重新扫码，点「卸载」撤销授权。
 
 ### Linux
@@ -89,19 +91,31 @@ iPhone · 7C3A    近期活跃
   &nbsp;
   <a href="docs/images/mac-devices-en.png"><img src="docs/images/mac-devices-en.png" width="47%" align="middle" alt="Mac · Authorized devices, last activity and expiry"></a>
   <br>
-  <sub>Sample data · iOS Simulator and English Mac preview. Mac build 6 ships in Chinese. Click to enlarge.</sub>
+  <sub>Sample data · iOS Simulator and Mac. Click to enlarge.</sub>
 </p>
 
-**Authorized devices** · On Mac, click **已授权设备** on the right. On Linux, run `./codetinue status` in another terminal as the same user. The short ID lasts for one grant. Recent activity means communication in the last 60 seconds.
+**Authorized devices** · On Mac, click **Authorized devices** on the right. On Linux, run `./codetinue status` in another terminal as the same user.
+
+```console
+$ ./codetinue status
+Authorized devices  1
+iPhone · 7C3A    Recently active
+Last contact  8s ago    Expires  15:42
+Permissions   Read-only
+```
+
+<sub>The short ID lasts for one grant. Recent activity means communication in the last 60 seconds.</sub>
 
 ## Setup
+
+Mac uses your preferred language at launch. Linux follows the current terminal locale. Both support English and Simplified Chinese.
 
 **iPhone** · We plan to launch on the App Store soon and will post the link here. For now, use the `cc-live-4` beta.
 
 ### Mac
 
-1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.6/CodeTinue-0.3.0-6-macos-arm64-notarized.zip), unzip it, open it and click **安装** (Install).
-2. Scan with your iPhone. If the codes match, click **允许连接** (Allow connection). Sharing covers eligible sessions across your projects. Click the menu bar bee to pair again or uninstall to revoke access.
+1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.7/CodeTinue-0.3.0-7-macos-arm64-notarized.zip), unzip it, open it and click **Install**.
+2. Scan with your iPhone. If the codes match, click **Allow connection**. Sharing covers eligible sessions across your projects. Click the menu bar bee to pair again or click **Uninstall** to revoke access.
 
 ### Linux
 
@@ -121,7 +135,7 @@ Only the selected project is shared, read-only by default. Add `--allow-send` on
 
 ---
 
-[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.6) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.6/CodeTinue-0.3.0-6-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.3)
+[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.7) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.7/CodeTinue-0.3.0-7-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.4)
 
 [工作原理 / Architecture](docs/architecture.md) · [自行构建 / Build](BUILD.md) · [参与贡献 / Contributing](CONTRIBUTING.md)
 

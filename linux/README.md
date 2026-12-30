@@ -2,17 +2,19 @@
 
 在可信的 SSH 终端运行，无需 Mac、桌面环境、Go 或 Python。使用已有 Codex CLI 的普通用户和配置，先确认该用户能在项目中运行 Codex。此版本使用 cc-live-4，需要兼容的 iPhone 客户端。真机跨网尚待验证，建议先用测试设备和非敏感项目。
 
-**升级到 0.3.0-linux.3** 请先在旧目录运行 `./codetinue revoke` 或按 Ctrl+C，确认共享已停止。将新包解压到新目录，两个程序要来自同一版本。重新配对时默认只读。
+**升级到 0.3.0-linux.4** 请先在旧目录运行 `./codetinue revoke` 或按 Ctrl+C，确认共享已停止。将新包解压到新目录，两个程序要来自同一版本。重新配对时默认只读。
+
+终端按 `LC_ALL`、`LC_MESSAGES`、`LANG` 顺序选择显示语言。中文环境显示简体中文，其他环境显示英文。查询授权时以当前终端为准。
 
 ## 开始使用
 
 用 `uname -m` 查看服务器架构。x86_64 选 amd64，aarch64 选 arm64。将对应压缩包和校验文件传到该用户的私有目录，以下示例为 amd64。
 
 ```sh
-sha256sum -c CodeTinue-0.3.0-linux.3-amd64.tar.gz.sha256 &&
-mkdir -m 700 CodeTinue-0.3.0-linux.3-amd64 &&
-tar -xzf CodeTinue-0.3.0-linux.3-amd64.tar.gz --strip-components=1 -C CodeTinue-0.3.0-linux.3-amd64 &&
-cd CodeTinue-0.3.0-linux.3-amd64 &&
+sha256sum -c CodeTinue-0.3.0-linux.4-amd64.tar.gz.sha256 &&
+mkdir -m 700 CodeTinue-0.3.0-linux.4-amd64 &&
+tar -xzf CodeTinue-0.3.0-linux.4-amd64.tar.gz --strip-components=1 -C CodeTinue-0.3.0-linux.4-amd64 &&
+cd CodeTinue-0.3.0-linux.4-amd64 &&
 ./codetinue doctor &&
 ./codetinue pair --project "$HOME/my-project"
 ```
@@ -39,6 +41,8 @@ cd CodeTinue-0.3.0-linux.3-amd64 &&
 通信组件使用 Tailcat 的目录和加密连接，必要时经公共中继。需要出站联网，网络服务可看到连接元数据。无需开放 App Server、SSH 之外的管理端口或转发 8879。请勿将二维码、终端截图和确认码发给他人。
 
 ## Quick start
+
+The CLI uses the first nonempty value of `LC_ALL`, `LC_MESSAGES` and `LANG`. Chinese locales use Simplified Chinese. Other locales use English. Each terminal can check status in its own language.
 
 Use the archive for your CPU and a non-root account with an existing Codex CLI login. Verify the checksum, extract both binaries together, then run the commands above with your project path. Scan the QR in CodeTinue on iPhone and compare the codes before confirming. Keep the trusted SSH terminal open. Ctrl+C or `./codetinue revoke` ends the grant. Read-only by default. Only enable `--allow-send` on a trusted project with no concurrent writers. Batch jobs require `--include-exec` and are always read-only. A grant lasts up to 30 minutes. Live phone connectivity has not yet been tested.
 

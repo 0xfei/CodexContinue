@@ -93,9 +93,11 @@ func TestLive(t *testing.T) {
 		t.Fatal("claim", r.Status)
 	}
 	t.Log("cc-live-4 paired via local relay")
-	status := func(parts ...string) {
+	status := func(locale string, parts ...string) {
 		t.Helper()
-		out, err := exec.CommandContext(ctx, "/run/ctbin/codetinue", "status").Output()
+		cmd := exec.CommandContext(ctx, "/run/ctbin/codetinue", "status")
+		cmd.Env = append(os.Environ(), "LC_ALL="+locale)
+		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +107,8 @@ func TestLive(t *testing.T) {
 			}
 		}
 	}
-	status("已授权设备  1 台", "iPhone · ", "近期活跃", "上次通信", "授权至", "权限      可发送文字，含只读批处理")
+	status("zh_CN.UTF-8", "已授权设备  1 台", "iPhone · ", "近期活跃", "上次通信", "授权至", "权限      可发送文字，含只读批处理")
+	status("en_US.UTF-8", "Authorized devices  1", "Recently active", "Last contact", "Expires", "Can send messages, including read-only batch results")
 	t.Log("second terminal sees active grant and scoped permissions")
 	v1 := r.View
 	if len(v1.Rows) != 2 {
@@ -217,7 +220,8 @@ func TestLive(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("revocation timeout")
 	}
-	status("已授权设备  0 台", "没有共享")
+	status("zh_CN.UTF-8", "已授权设备  0 台", "没有共享")
+	status("C", "Authorized devices  0", "No active sharing.")
 	t.Log("result, batch read-only, replay rejection, completion receipt, revocation")
 }
 

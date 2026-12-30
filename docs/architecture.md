@@ -6,7 +6,7 @@
 
 The Linux controller owns a private stdio Codex App Server. The shared gate verifies the device signature. The controller rechecks the workspace, thread, turn, revision and sandbox, records consumption and submits once. Only a matching completion event confirms success. There is no cross-client writer lock or offline resend.
 
-### Linux 第 3 构建 · cc-live-4
+### Linux 第 4 构建 · cc-live-4
 
 终端核码通过后才查询项目。单条记录或轮次读取失败时，正常行以 `Mode=partial` 返回。项目列表请求被拒绝时，仅对该读取再尝试一次。整次读取失败时，已配对的手机收到 `readFailed`，旧成果引用失效。首次连接遇到读取失败仍可取得无操作的限时授权。授权继续有效时，下一次成功读取会返回新版本。只有明确的空列表才表示没有可见任务。CLI 进程退出或请求超时终止连接时，需要重新配对。
 
@@ -16,7 +16,7 @@ Linux queries Codex App Server over private stdio. The controller fetches tasks 
 
 ## Mac
 
-Mac 0.3.0（构建 6）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.3.0（构建 7）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
