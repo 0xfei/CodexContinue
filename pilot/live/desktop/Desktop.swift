@@ -66,7 +66,7 @@ private struct FirstPairCard: View {
 
   private var disclosure: some View {
     VStack(alignment: .leading, spacing: 12) {
-      row("list.bullet", "本次连接最长 30 分钟。iPhone 可查看近一天的任务进展、成果、媒体预览及用量，并向可继续的会话发送消息。", primary: true)
+      row("list.bullet", "本次连接最长 30 分钟。iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，并向可继续的会话发送消息。", primary: true)
       // Only the integrated status-only build with offline caching and a
       // standalone revoke action may present the full v0.2.0 disclosure.
       #if STATUS_CACHE_V2
@@ -252,6 +252,12 @@ private final class Channel {
     let input=Pipe()
     let output=Pipe()
     var stopped=false
+    // Per grant, unrelated to the verification code, keys or phone identity.
+    let label: String
+    var expires = Date.distantPast
+    var lastSeen = Date.distantPast
+    init(label: String = String(UUID().uuidString.prefix(4))) { self.label=label }
+    func isAuthorized(at time:Date) -> Bool { !stopped && time < expires }
     func start(_ receive: @escaping (String,String)->Void) throws {
         task.executableURL=Self.executable
         var env=ProcessInfo.processInfo.environment
@@ -296,7 +302,7 @@ private enum HomeState: String,CaseIterable {
         switch self {
         case .idle:return "安装后，使用 CodeTinue 扫码连接。"
         case .preparing:return "正在生成二维码…"
-        case .linked:return "已连接。重新扫码并确认后，将替换当前授权。"
+        case .linked:return "已授权 1 台设备。重新扫码并确认后，将替换当前授权。"
         case .removed:return "已卸载。本应用的所有授权均已撤销。"
         case .expired:return "二维码已过期。点「安装」重新扫码。"
         case .failed:return "连接未完成。请检查网络和 Codex 后重试。"
@@ -307,9 +313,51 @@ private enum HomeState: String,CaseIterable {
     }
 }
 
+private struct DevicePanel: View {
+    let channel: Channel?
+    let now: Date
+    var body: some View {
+        let device = channel.flatMap { $0.isAuthorized(at: now) ? $0 : nil }
+        VStack(alignment:.leading, spacing:10) {
+            HStack {
+                Text("移动设备").font(.system(size:13,weight:.semibold))
+                Spacer()
+                Text(device == nil ? "0 台" : "1 台").foregroundStyle(.secondary)
+            }
+            HStack(spacing:12) {
+                Image(systemName:"iphone").font(.system(size:24)).frame(width:24).foregroundStyle(.secondary)
+                if let device {
+                    let age = max(0, Int(now.timeIntervalSince(device.lastSeen)))
+                    let quiet = age >= 60
+                    VStack(alignment:.leading, spacing:5) {
+                        HStack(spacing:5) {
+                            Text("iPhone · " + device.label).font(.system(size:14, weight:.semibold))
+                                .help("编号仅用于区分本次授权。")
+                            Spacer()
+                            Circle().fill(quiet ? Color.gray : Color.green).frame(width:7,height:7)
+                            Text(quiet ? "暂未响应" : "近期活跃").font(.system(size:12)).foregroundStyle(.secondary)
+                        }
+                        let elapsed = quiet ? "\(age/60) 分钟前" : (age == 0 ? "刚刚" : "\(age) 秒前")
+                        let end = device.expires.formatted(date:.omitted, time:.shortened)
+                        Text("上次通信 \(elapsed)  ·  授权至 \(end)")
+                            .font(.system(size:12)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("暂无已授权的移动设备").foregroundStyle(.secondary)
+                    Spacer()
+                }
+            }.padding(.horizontal,14).frame(height:68)
+                .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.07)))
+        }.padding(.top,20)
+    }
+}
+
 private struct Home:View {
+    let channel:Channel?
+    let expanded:Bool
+    let toggle:()->Void
     let state:HomeState
-    let linked:Bool
     let install:()->Void
     let uninstall:()->Void
     var body:some View {
@@ -324,12 +372,24 @@ private struct Home:View {
                 .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).frame(minHeight:36).padding(.vertical,6)
             HStack(spacing:12) {
                 Button(action:uninstall) {Text("卸载").frame(maxWidth:.infinity)}
-                    .disabled(!linked || state == .stopping)
+                    .disabled(channel == nil || state == .stopping)
                     .help("断开所有连接并撤销本应用的全部授权，保留 Codex 会话。")
                 Button(action:install) {Text("安装").frame(maxWidth:.infinity)}
                     .buttonStyle(.borderedProminent)
                     .disabled(state == .preparing || state == .stopping)
+                Button(action:toggle) {
+                    HStack(spacing:4) {
+                        Text("已授权设备").fixedSize()
+                        Image(systemName:expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size:10,weight:.semibold))
+                    }.frame(maxWidth:.infinity)
+                }.accessibilityValue(expanded ? "已展开" : "已收起")
             }.controlSize(.large)
+            if expanded {
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    DevicePanel(channel:channel,now:tick.date)
+                }
+            }
         }.padding(.horizontal,30).padding(.top,30).padding(.bottom,24)
          .frame(width:432).background(Color(nsColor:.windowBackgroundColor))
     }
@@ -370,6 +430,7 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
     var pending:Channel?
     var panel:FirstPairWindow?
     var state:HomeState = .idle
+    var expanded=false
     var installed=false
     var comparing=false
     var tearingDown=false
@@ -399,16 +460,27 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         reopen()
     }
 
-    func render(_ next:HomeState) {
+    func toggleDevices() {
+        expanded.toggle()
+        render(state, resize:true)
+    }
+    func render(_ next:HomeState, resize:Bool=false) {
         state=next
-        let content=Home(state:next,linked:current != nil,
+        let previousFrame=home.frame
+        let content=Home(channel:current,expanded:expanded,toggle:{[weak self] in self?.toggleDevices()},state:next,
                          install:{[weak self] in self?.install()},uninstall:{[weak self] in self?.uninstall()})
         let host=NSHostingController(rootView:content)
         host.sizingOptions=[]
         home.contentViewController=host
         let size=host.sizeThatFits(in:NSSize(width:432,height:600))
         home.minSize=size
-        if !home.isVisible || home.frame.height < size.height {home.setContentSize(size)}
+        if resize || !home.isVisible || home.frame.height < size.height || home.frame.width < size.width {
+            var frame=previousFrame
+            frame.size.width=max(size.width,previousFrame.width)
+            frame.origin.y=frame.maxY-size.height
+            frame.size.height=size.height
+            home.setFrame(frame,display:home.isVisible)
+        }
     }
 
     func install() {
@@ -439,6 +511,7 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
     func handle(_ channel:Channel,_ stage:String,_ value:String) {
         guard !tearingDown else {return}
         if current===channel {
+            if stage=="activity" { channel.lastSeen=Date(); return }
             if ["closed","ended","failed"].contains(stage) {
                 current=nil
                 if pending==nil {hidePanel();render(.idle)}
@@ -456,6 +529,10 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
             comparing=true
             show(.approve,value,nil)
         case "active":
+            guard let millis=Int64(value), millis>0 else {endPair(.failed);return}
+            channel.expires=Date(timeIntervalSince1970:Double(millis)/1000)
+            channel.lastSeen=Date()
+            guard channel.isAuthorized(at:channel.lastSeen) else {endPair(.expired);return}
             current?.stop()
             current=channel
             pending=nil

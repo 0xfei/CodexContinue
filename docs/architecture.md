@@ -6,22 +6,24 @@
 
 The Linux controller owns a private stdio Codex App Server. The shared gate verifies the device signature. The controller rechecks the workspace, thread, turn, revision and sandbox, records consumption and submits once. Only a matching completion event confirms success. There is no cross-client writer lock or offline resend.
 
-### Linux 第 2 构建 · cc-live-4
+### Linux 第 3 构建 · cc-live-4
 
 终端核码通过后才查询项目。单条记录或轮次读取失败时，正常行以 `Mode=partial` 返回。项目列表请求被拒绝时，仅对该读取再尝试一次。整次读取失败时，已配对的手机收到 `readFailed`，旧成果引用失效。首次连接遇到读取失败仍可取得无操作的限时授权。授权继续有效时，下一次成功读取会返回新版本。只有明确的空列表才表示没有可见任务。CLI 进程退出或请求超时终止连接时，需要重新配对。
 
 Linux queries Codex App Server over private stdio. The controller fetches tasks after confirmation and retries a rejected list request once. The phone can distinguish a partial feed, a failed read and a genuine empty list. A failed read invalidates result references without erasing receipts. A successful read produces a fresh revision. The controller never retries a send automatically.
 
+[Linux 设备状态](../linux/devices.go)通过本地套接字查询。两端均显示本次授权的随机短编号、最后通信和到期时间。查看不会延长授权。超过一分钟没有通信时显示「暂未响应」，手机可能在后台。
+
 ## Mac
 
-Mac 0.3.0（构建 3）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.3.0（构建 6）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
 | 打开应用 | 验证目标身份，安装到个人应用程序目录或使用已有标准路径。菜单栏可找回窗口 | [Desktop.swift](../pilot/live/desktop/Desktop.swift) |
 | 发起配对 | 本机生成临时邀请。手机扫码后两端显示确认码，用户主动允许才可领取。首次读取即使遇到索引故障也可完成核码连接 | [本地服务](../pilot/live/desktop/service.py) · [协议](../pilot/live/wire/wire.go) |
 | 获取进展 | 读取当前用户支持的、未归档的桌面记录，按轮次组织进展与成果。没有明确正文的完成项不支持发送 | [读取和媒体索引](../pilot/live/desktop/library.py) |
-| 预览 | 按当前授权的引用读取。图片缩放和视频分段在 Mac 完成 | [图片](../pilot/live/Media.swift) · [视频](../pilot/live/Clip.swift) |
+| 预览 | 按当前授权的引用读取。图片缩放和视频分段在 Mac 完成，兼容手机可请求原文件分块或受支持的 HTTPS 链接 | [图片](../pilot/live/Media.swift) · [视频](../pilot/live/Clip.swift) |
 | 发送 | 由设备签署挑战。核验授权、动作、目标与期限。在本机恢复空闲原会话，确认轮次未变化并检查只读沙箱后请求开始下一轮 | [通信](../pilot/live/mac/main.go) · [动作检查](../internal/guidance/guard.go) · [桥接](../pilot/live/desktop/bridge.py) |
 | 回执 | 通过同一线程的新轮次结束事件确认完成。传输成功不代表执行完成。断线后请先回电脑核对，不自动重发 | [App Server 客户端](../pilot/live/desktop/live_client.py) |
 | 撤销 | 停止当前通道和待处理邀请。撤销不能回滚已送达的任务 | [窗口和进程生命周期](../pilot/live/desktop/Desktop.swift) |

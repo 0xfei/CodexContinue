@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -23,11 +22,11 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "0.3.0-linux.2"
+const version = "0.3.0-linux.3"
 const usage = `CodeTinue · Linux
   codetinue doctor
   codetinue pair --project DIR [--allow-send] [--include-exec]
-  codetinue status
+  codetinue status    查看已授权设备和上次通信时间
   codetinue revoke
 
 默认仅共享指定目录最近 24 小时的进度和文字成果。Ctrl+C 停止共享。
@@ -41,7 +40,7 @@ type console interface {
 }
 type terminal struct{ options }
 
-func (t terminal) scope() string {
+func (t terminal) permission() string {
 	mode := "只读"
 	if t.Send {
 		mode = "可发送文字"
@@ -49,7 +48,10 @@ func (t terminal) scope() string {
 	if t.Exec {
 		mode += "，含只读批处理"
 	}
-	return fmt.Sprintf("%s · %s · 最长 30 分钟", strconv.QuoteToGraphic(t.Dir), mode)
+	return mode
+}
+func (t terminal) scope() string {
+	return fmt.Sprintf("%s · %s · 最长 30 分钟", strconv.QuoteToGraphic(t.Dir), t.permission())
 }
 
 func (terminal) invite(raw string) error {
@@ -100,7 +102,7 @@ func (t terminal) confirm(ctx context.Context, code string) bool {
 	}
 }
 func (t terminal) active() {
-	fmt.Printf("\033[2J\033[H已连接 · %s\n按 Ctrl+C 停止共享，也可在另一终端运行 codetinue revoke。\n", t.scope())
+	fmt.Printf("\033[2J\033[H已连接 · %s\n按 Ctrl+C 停止共享，另一终端运行 codetinue status 查看已授权设备，或运行 codetinue revoke 停止共享。\n", t.scope())
 }
 
 func runtimeDir() (string, error) {
@@ -122,41 +124,15 @@ func control(op string) error {
 	conn, e := net.DialTimeout("unix", filepath.Join(dir, "control"), time.Second)
 	if e != nil {
 		if errors.Is(e, syscall.ENOENT) || errors.Is(e, syscall.ECONNREFUSED) {
+			if op == "status" {
+				fmt.Println("已授权设备  0 台")
+			}
 			fmt.Println("当前没有共享。")
 			return nil
 		}
 		return e
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(3 * time.Second))
-	if _, e = fmt.Fprintln(conn, op); e != nil {
-		return e
-	}
-	line, e := bufio.NewReader(io.LimitReader(conn, 512)).ReadString('\n')
-	if e == nil {
-		fmt.Print(line)
-	}
-	return e
-}
-func listen(l *net.UnixListener, cancel context.CancelFunc, status *atomic.Value) {
-	for {
-		c, e := l.AcceptUnix()
-		if e != nil {
-			return
-		}
-		c.SetDeadline(time.Now().Add(time.Second))
-		op, e := bufio.NewReader(io.LimitReader(c, 32)).ReadString('\n')
-		if e == nil {
-			switch op {
-			case "revoke\n":
-				cancel()
-				fmt.Fprintln(c, "已请求停止共享。")
-			case "status\n":
-				fmt.Fprintln(c, status.Load())
-			}
-		}
-		c.Close()
-	}
+	return queryControl(conn, op, os.Stdout)
 }
 func helper() (string, error) {
 	path, e := os.Executable()
@@ -203,8 +179,7 @@ func serve(parent context.Context, o options, ui console) error {
 	defer l.Close()
 	ctx, cancel := context.WithTimeout(parent, 30*time.Minute)
 	defer cancel()
-	var state atomic.Value
-	state.Store("等待配对")
+	var state deviceStatus
 	go listen(l, cancel, &state)
 	client, e := startRPC(ctx, o.Dir)
 	if e != nil {
@@ -271,6 +246,9 @@ func serve(parent context.Context, o options, ui console) error {
 			if !approved {
 				return errors.New("未授权")
 			}
+			if active {
+				state.touch(time.Now())
+			}
 			r = a.handle(q)
 		}
 		if e = enc.Encode(r); e != nil {
@@ -279,7 +257,8 @@ func serve(parent context.Context, o options, ui console) error {
 		if !active && q.Op == "initial" && r.Status == "ok" {
 			active = true
 			deadline.Stop()
-			state.Store("已连接，到期时间 " + a.end.Format("15:04:05"))
+			end, _ := ctx.Deadline()
+			state.activate(time.Now(), end, terminal{o}.permission())
 			ui.active()
 		}
 	}

@@ -1,6 +1,6 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。Mac 第 3 构建用 `v0.3.0-mac.3`，Linux 第 2 构建用 `v0.3.0-linux.2`。两个平台分开发布。
+按发布标签检出对应版本，再运行以下构建命令。Mac 第 6 构建用 `v0.3.0-mac.6`，Linux 第 3 构建用 `v0.3.0-linux.3`。两个平台分开发布。
 
 Check out the matching tag before rebuilding a published artifact. Mac and Linux share a protocol but have independent release tags. A build from main can differ from a previously published archive.
 
@@ -25,7 +25,7 @@ Outputs are in `dist/linux/`. Extract the Linux-only source ZIP into an empty di
 
 # 构建 CodeTinue 0.3.0 · Build the Mac app
 
-普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
+普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.6)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
 
 ```sh
 set -eu

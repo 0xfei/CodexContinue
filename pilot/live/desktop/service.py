@@ -7,6 +7,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -21,6 +22,7 @@ class Session:
         self.decisions = queue.Queue(maxsize=1)
         self.stage = 'starting'
         self.host = None
+        self.last_report = 0.0
 
     def notify(self, stage, value=""):
         print(json.dumps(dict(stage=stage,value=value)),file=self.output,flush=True)
@@ -61,11 +63,16 @@ class Session:
                 self.stage="approved"
                 return dict(Status="approved")
         if self.stage not in ("approved","active"):return dict(Status="denied")
+        # Only authenticated host events reach this point. Coalesce file chunks.
+        if self.stage=="active" and time.monotonic()-self.last_report>=1:
+            self.last_report=time.monotonic()
+            self.notify("activity")
         result=self.bridge.event(event)
         if self.cancelled.is_set():return dict(Status="offline")
         if op=="read" and self.stage=="approved" and result["Status"] in ("ok","readFailed"):
             self.stage="active"
-            self.notify("active")
+            self.last_report=time.monotonic()
+            self.notify("active",str(self.bridge.end))
         return result
 
     def run(self, path):

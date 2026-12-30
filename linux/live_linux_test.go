@@ -14,6 +14,8 @@ import (
 	"encoding/json"
 	tc "github.com/tailscale/tailcat"
 	"os"
+	"os/exec"
+	"strings"
 	"tailscale.com/types/key"
 	"tailscale.com/types/logger"
 	"testing"
@@ -91,6 +93,20 @@ func TestLive(t *testing.T) {
 		t.Fatal("claim", r.Status)
 	}
 	t.Log("cc-live-4 paired via local relay")
+	status := func(parts ...string) {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "/run/ctbin/codetinue", "status").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, part := range parts {
+			if !strings.Contains(string(out), part) {
+				t.Fatal("missing status field", part)
+			}
+		}
+	}
+	status("已授权设备  1 台", "iPhone · ", "近期活跃", "上次通信", "授权至", "权限      可发送文字，含只读批处理")
+	t.Log("second terminal sees active grant and scoped permissions")
 	v1 := r.View
 	if len(v1.Rows) != 2 {
 		t.Fatal("rows", len(v1.Rows))
@@ -201,6 +217,7 @@ func TestLive(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("revocation timeout")
 	}
+	status("已授权设备  0 台", "没有共享")
 	t.Log("result, batch read-only, replay rejection, completion receipt, revocation")
 }
 

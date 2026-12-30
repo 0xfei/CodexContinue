@@ -1,7 +1,8 @@
 """Read bounded tails of desktop rollouts. Media IDs are local to a single consent."""
 import tempfile, base64, concurrent.futures, contextlib, datetime, fcntl, json, os, re, secrets, sqlite3, stat, subprocess, time
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
+import hashlib
 
 ROOT=Path(__file__).resolve().parent
 OUT=ROOT.parent/"Helpers"
@@ -133,6 +134,25 @@ def tail(path,prior=None,*,active_only=False,updates=None):
     return last,None,None
 
 VIDEO={".mp4",".mov",".m4v"}
+AUDIO={".wav",".mp3",".m4a",".aac",".flac",".aif",".aiff",".caf"}
+DOCUMENT={".pdf",".doc",".docx",".rtf",".md",".txt",".csv",".tsv",".xls",".xlsx",".ppt",".pptx",
+          ".pages",".numbers",".keynote",".epub",".odt",".ods",".odp",".zip",".json"}
+PICTURE={".png",".jpg",".jpeg",".webp",".heic"}
+BLOCK_SIZE=128<<10
+PIECE_SIZE=16<<10
+
+def web_file(value):
+    # Never fetch a link on the Mac. Resolve the full URL only for a user-initiated request.
+    if not value.lower().startswith("https://") or len(value)>4096 or re.search(r"[\\\s\x00-\x1f]",value):return
+    try:
+        u=urlsplit(value)
+        if (not u.hostname or u.username is not None or u.password is not None or u.port not in (None,443)
+            or not re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}",u.hostname) or u.hostname.endswith(".local")):return
+        path=Path(unquote(u.path))
+        if not path.name.startswith(".") and path.suffix.lower() in DOCUMENT|PICTURE|AUDIO|VIDEO:
+            return (path,u.hostname,value)
+    except ValueError:return
+
 
 @contextlib.contextmanager
 def scratch(video=False,root=None):
@@ -167,10 +187,10 @@ def reap_scratch(root=None):
                 path.rmdir()
         except OSError:continue
 
-def image_ref(filename,cwd,tid,video=False):
+def image_ref(filename,cwd,tid,video=False,audio=False,document=False):
     path=Path(unquote(filename))
     if not path.is_absolute():path=cwd/path
-    if path.suffix.lower() not in (VIDEO if video else {".png",".jpg",".jpeg",".webp",".heic"}):return
+    if path.suffix.lower() not in (VIDEO if video else AUDIO if audio else DOCUMENT if document else PICTURE):return
     try:
         real=path.resolve(strict=True)
         if path!=real or not real.is_file():return
@@ -181,9 +201,34 @@ def image_ref(filename,cwd,tid,video=False):
                     relative=real.relative_to(base)
         if relative is None or any(s.startswith('.') for s in relative.parts):return
         st=real.stat()
-        if st.st_nlink!=1 or st.st_uid!=os.getuid() or not 0<st.st_size<=((512 if video else 32)<<20):return
+        if st.st_nlink!=1 or st.st_uid!=os.getuid() or not 0<st.st_size<=((512 if video or audio or document else 32)<<20):return
         return (real,st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)
     except (ValueError,OSError,RuntimeError):return
+
+def original_bytes(ref,offset,length):
+    path,*expected=ref
+    try:
+        if path.resolve(strict=True)!=path:return b""
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+            def matches():
+                st=os.fstat(f.fileno())
+                return (stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.getuid()
+                    and [st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns]==expected)
+            if not matches():return b""
+            data=os.pread(f.fileno(),length,offset)
+            return data if matches() else b""
+    except (OSError,RuntimeError):return b""
+
+def media_header(ref):
+    # A recognizable container is sufficient even when AVFoundation cannot export it.
+    head=original_bytes(ref,0,12)
+    if len(head)<12:return False
+    ext=ref[0].suffix.lower()
+    if ext in VIDEO or ext==".m4a":return head[4:8] in (b"ftyp",b"moov",b"mdat",b"wide",b"free")
+    if ext==".wav":return head[:4] in (b"RIFF",b"RF64",b"RIFX") and head[8:]==b"WAVE"
+    if ext in (".mp3",".aac"):return head.startswith(b"ID3") or head[0]==255 and head[1]&224==224
+    if ext in (".aiff",".aif"):return head[:4]==b"FORM" and head[8:] in (b"AIFF",b"AIFC")
+    return (ext==".flac" and head.startswith(b"fLaC")) or (ext==".caf" and head.startswith(b"caff"))
 
 def thumbnail(ref,kind,index=0):
     path,*expected=ref
@@ -310,6 +355,7 @@ class Library:
         self.turns={}
         self.history={}
         self.videos={}
+        self.originals={}
         self.probes={}
         self.quota={}
         self.rows=[]
@@ -329,6 +375,7 @@ class Library:
         watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"),db.with_name(db.name+"-shm"),db.with_name(db.name+"-journal"))}
         rows,refs,items,running,outputs=[],{},{},{},{}
         history,turns,videos,probes={},{},{},{}
+        originals={}
         newest,windows=0,{}
         def identify(photo):
             key=next((k for k,v in self.refs.items() if v==photo),None) or next((k for k,v in refs.items() if v==photo),None) or token()
@@ -412,35 +459,56 @@ class Library:
                 old=next((r for r,k in self.items.items() if k==key),None)
                 ref=old or token()
                 previous=next((r for r in self.rows if r["revision"]==ref),{})
-                images,clips=[],[]
+                images,clips,files=[],[],{}
+                video_count=audio_count=other_count=0
+                prior_files=self.originals.get(old,{})
                 for m in LINK.finditer(text):
-                    if len(clips)<2 and Path(m[3]).suffix.lower() in VIDEO:
-                        video=image_ref(m[3],cwd,tid,video=True)
-                        if not video:continue
+                    name=m[3].removeprefix("sandbox:")
+                    ext=Path(unquote(name)).suffix.lower()
+                    if name.lower().startswith("https://") or ext in DOCUMENT:
+                        if other_count>=24:continue
+                        source=web_file(name) if name.lower().startswith("https://") else image_ref(name,cwd,tid,document=True)
+                        if not source or source in files.values():continue
+                        keyID=next((k for k,v in prior_files.items() if v==source),None) or token()
+                        files[keyID]=source
+                        other_count+=1
+                    elif ext in VIDEO or ext in AUDIO:
+                        movie=ext in VIDEO
+                        if (movie and video_count>=2) or (not movie and audio_count>=24):continue
+                        source=image_ref(name,cwd,tid,video=movie,audio=not movie)
+                        if not source or source in files.values() or not media_header(source):continue
+                        keyID=next((k for k,v in prior_files.items() if v==source),None) or token()
+                        files[keyID]=source
+                        if not movie:
+                            audio_count+=1
+                            continue
+                        video_count+=1
+                        video=source
                         duration=self.probes.get(video)
                         if duration is None:
                             raw=thumbnail(video,"probe")
                             duration=int(raw.strip()) if raw.strip().isdigit() else 0
                         probes[video]=duration
                         if duration:
-                            keyID=next((k for k,v in self.videos.items() if v[0]==video and v[2]==ref),None) or token()
-                            if not any(v[0]==video for v in videos.values() if v[1]==duration and v[2]==ref):
-                                videos[keyID]=(video,duration,ref)
-                                clips.append(dict(ID=keyID,Millis=duration))
+                            videos[keyID]=(video,duration,ref)
+                            clips.append(dict(ID=keyID,Millis=duration))
                     elif len(images)<6:
-                        photo=image_ref(m[3],cwd,tid)
+                        photo=image_ref(name,cwd,tid)
                         if photo:
                             pic=identify(photo)
                             if pic not in images:images.append(pic)
+                            files[pic]=photo
                 output=clean(text,len(text)) or "已完成"
                 if tid==TEST and info[-1]=="turn_aborted":
                     output="上轮已中断。此前结果 · "+output
                 if old and (self.outputs.get(old)!=output or previous.get("Images")!=images or
-                            previous.get("Videos")!=clips or previous.get("CanEdit")!=can_edit):
+                            previous.get("Videos")!=clips or previous.get("CanEdit")!=can_edit or
+                            list(prior_files.items())!=list(files.items())):
                     ref,previous=token(),{}
                     for clip in clips:
                         vid=clip["ID"]
                         videos[vid]=(*videos[vid][:2],ref)
+                if files:originals[ref]=files
                 outputs[ref]=output
                 detail=output if len(output)<=1400 else output[:1399]+"…"
                 items[ref]=key
@@ -465,6 +533,7 @@ class Library:
         self.quota=quota
         self.rows,self.items,self.refs,self.running=rows,items,refs,running
         self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
+        self.originals=originals
         self.outputs=outputs
         self.watched={} if partial else watched
         self.updated=time.monotonic()
@@ -485,6 +554,49 @@ class Library:
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):data=b""
         if not data:self.thumbs.pop(key,None)
         return data
+    def originals_for(self,revision):
+        files=[]
+        groups={}
+        for key,ref in self.originals.get(revision,{}).items():
+            path=ref[0]
+            group=groups.setdefault(path.with_suffix(""),len(groups))
+            stem=clean(path.stem,60).replace("/","-").replace(":","-").replace("\n"," ")
+            remote=len(ref)==3
+            ext=path.suffix.lower()
+            files.append(dict(ID=key,Name=(stem or "File")+path.suffix,Bytes=0 if remote else ref[3],
+                              Movie=not remote and ext in VIDEO,Group=group,
+                              Document=remote or ext in DOCUMENT,Photo=not remote and ext in PICTURE,
+                              Host=ref[1] if remote else None))
+        return dict(Status="ok",Body=json.dumps(files,ensure_ascii=False))
+
+    def block(self,key,rows,op="block"):
+        ident,_,index=key.partition(":")
+        if not re.fullmatch(r"[0-9a-f]{32}",ident):return dict(Status="expired")
+        for row in rows:
+            ref=self.originals.get(row["revision"],{}).get(ident)
+            if not ref:continue
+            if len(ref)==3:
+                if op=="source" and key==ident:return dict(Status="ok",Body=ref[2])
+                break
+            if op not in ("block","piece","prefix") or not re.fullmatch(r"[0-9]{1,5}",index):break
+            unit=BLOCK_SIZE if op=="block" else PIECE_SIZE
+            offset=int(index)*unit
+            if offset>=ref[3]:break
+            if op=="prefix":
+                # Re-pairing issues new IDs. Match already received bytes before continuing.
+                digest=hashlib.sha256()
+                for start in range(0,offset,1<<20):
+                    length=min(1<<20,offset-start)
+                    data=original_bytes(ref,start,length)
+                    if len(data)!=length:return dict(Status="expired")
+                    digest.update(data)
+                return dict(Status="ok",Body=digest.hexdigest())
+            size=min(unit,ref[3]-offset)
+            data=original_bytes(ref,offset,size)
+            if len(data)==size:
+                return dict(Status="ok",Images={ident:base64.b64encode(data).decode()})
+        return dict(Status="expired")
+
     def media(self,op,key):
         if op=='thumbs':
             ids=next((r.get('Images',[]) for r in self.rows if r['revision']==key),[])

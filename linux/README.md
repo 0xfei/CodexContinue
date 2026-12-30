@@ -2,17 +2,17 @@
 
 在可信的 SSH 终端运行，无需 Mac、桌面环境、Go 或 Python。使用已有 Codex CLI 的普通用户和配置，先确认该用户能在项目中运行 Codex。此版本使用 cc-live-4，需要兼容的 iPhone 客户端。真机跨网尚待验证，建议先用测试设备和非敏感项目。
 
-**升级到 0.3.0-linux.2** 请先在旧目录运行 `./codetinue revoke` 或按 Ctrl+C，确认共享已停止。将新包解压到新目录，两个程序要来自同一版本。重新配对时默认只读。
+**升级到 0.3.0-linux.3** 请先在旧目录运行 `./codetinue revoke` 或按 Ctrl+C，确认共享已停止。将新包解压到新目录，两个程序要来自同一版本。重新配对时默认只读。
 
 ## 开始使用
 
 用 `uname -m` 查看服务器架构。x86_64 选 amd64，aarch64 选 arm64。将对应压缩包和校验文件传到该用户的私有目录，以下示例为 amd64。
 
 ```sh
-sha256sum -c CodeTinue-0.3.0-linux.2-amd64.tar.gz.sha256 &&
-mkdir -m 700 CodeTinue-0.3.0-linux.2-amd64 &&
-tar -xzf CodeTinue-0.3.0-linux.2-amd64.tar.gz --strip-components=1 -C CodeTinue-0.3.0-linux.2-amd64 &&
-cd CodeTinue-0.3.0-linux.2-amd64 &&
+sha256sum -c CodeTinue-0.3.0-linux.3-amd64.tar.gz.sha256 &&
+mkdir -m 700 CodeTinue-0.3.0-linux.3-amd64 &&
+tar -xzf CodeTinue-0.3.0-linux.3-amd64.tar.gz --strip-components=1 -C CodeTinue-0.3.0-linux.3-amd64 &&
+cd CodeTinue-0.3.0-linux.3-amd64 &&
 ./codetinue doctor &&
 ./codetinue pair --project "$HOME/my-project"
 ```
@@ -26,7 +26,7 @@ cd CodeTinue-0.3.0-linux.2-amd64 &&
 - 默认只读。按项目实际工作目录精确匹配，展示最近 24 小时内最多 16 个会话的最新进度或文字成果。不会递归包含子项目。其他终端的实时状态取决于 Codex 已写入的记录。
 - 如需向空闲会话发送文字，在启动时加 `--allow-send`。请确保项目没有其他写入者。客户端恢复原会话并检查目录、来源、沙箱、最新轮次和结果版本。每次发送需要签名，消息会交给该服务器配置的模型。代码执行沙箱为只读，仍可能调用配置的工具、产生费用。请只在可信配置中使用。遇到需要审批的请求会停止共享，回到服务器核对。没有离线重发、自动批准或远程 Shell。
 - 要查看 codex exec 的批处理记录，另加 `--include-exec`。批处理始终只读。这里没有媒体下载、远程审批和长效授权。
-- 在原终端按 Ctrl+C，或在同一台服务器、同一用户的另一个终端里进入相同目录，运行 `./codetinue status` 查看状态，`./codetinue revoke` 停止共享。若使用容器，两终端应位于同一容器内。停止后可直接删除解压目录。已提交的工作和手机缓存不会随撤销删除。
+- 在原终端按 Ctrl+C，或在同一台服务器、同一用户的另一个终端里进入相同目录，运行 `./codetinue status` 查看已授权设备、上次通信、到期时间和权限，`./codetinue revoke` 停止共享。若使用容器，两终端应位于同一容器内。停止后可直接删除解压目录。已提交的工作和手机缓存不会随撤销删除。
 
 ## 任务更新
 
@@ -41,5 +41,7 @@ cd CodeTinue-0.3.0-linux.2-amd64 &&
 ## Quick start
 
 Use the archive for your CPU and a non-root account with an existing Codex CLI login. Verify the checksum, extract both binaries together, then run the commands above with your project path. Scan the QR in CodeTinue on iPhone and compare the codes before confirming. Keep the trusted SSH terminal open. Ctrl+C or `./codetinue revoke` ends the grant. Read-only by default. Only enable `--allow-send` on a trusted project with no concurrent writers. Batch jobs require `--include-exec` and are always read-only. A grant lasts up to 30 minutes. Live phone connectivity has not yet been tested.
+
+Run `./codetinue status` in another terminal as the same user to see the authorized device, last activity, expiry and permissions. The short ID lasts for one grant.
 
 To upgrade, stop sharing, extract both executables into a new directory and pair again. With `--allow-send`, you can send a signed follow-up to an eligible idle conversation. A failed read blocks sends until a successful refresh. One unreadable conversation need not hide the others. Check the original conversation before retrying a message with an unknown outcome.

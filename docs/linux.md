@@ -1,16 +1,16 @@
 # CodeTinue for Linux
 
-[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2)
+[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.3)
 
 | `uname -m` | 安装包 / Archive | 校验 / Checksum |
 | --- | --- | --- |
-| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-amd64.tar.gz.sha256) |
-| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-arm64.tar.gz.sha256) |
+| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-amd64.tar.gz.sha256) |
+| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.3/CodeTinue-0.3.0-linux.3-arm64.tar.gz.sha256) |
 
 <a id="zh"></a>
 ## 在服务器上连接 iPhone
 
-**升级到第 2 构建** 请在旧终端按 Ctrl+C 停止共享，用新目录解压整包。不要混用两个版本的程序。升级后请重新扫码核码。
+**升级到第 3 构建** 请在旧终端按 Ctrl+C 停止共享，用新目录解压整包。不要混用两个版本的程序。升级后请重新扫码核码。
 
 使用服务器上已登录 Codex CLI 的普通用户。另需支持 `cc-live-4` 的 CodeTinue iPhone App，需单独安装。无需 Mac、图形桌面、Go 或 Python。建议先用测试手机和不含敏感内容的项目，避免覆盖已有连接。
 
@@ -26,7 +26,7 @@
     aarch64) arch=arm64 ;;
     *) echo "Unsupported architecture" >&2; exit 1 ;;
   esac
-  name="CodeTinue-0.3.0-linux.2-$arch"
+  name="CodeTinue-0.3.0-linux.3-$arch"
   sha256sum -c "$name.tar.gz.sha256"
   mkdir -m 700 "$name"
   tar -xzf "$name.tar.gz" --strip-components=1 -C "$name"
@@ -38,7 +38,7 @@
 
 1. 在两分钟内用 CodeTinue 扫码。确认终端上的目录和权限，核对两端完整确认码。相同才在终端输入后四位并回车。不符请按 Ctrl+C。
 2. 保持前台进程运行。默认只读，展示指定工作目录最近 24 小时最多 16 个会话的进度或最新文字成果。子目录单独选择。其他终端的更新取决于 Codex 已保存的记录。
-3. 一次连接一台手机，从启动起最长 30 分钟。按 Ctrl+C 或在同一用户、同一容器内的另一终端进入解压目录，运行 `./codetinue revoke`。用 `./codetinue status` 检查状态。授权结束后重新运行配对命令。卸载前先停止共享，再删除解压目录。
+3. 一次连接一台手机，从启动起最长 30 分钟。按 Ctrl+C 或在同一用户、同一容器内的另一终端进入解压目录，运行 `./codetinue revoke`。用 `./codetinue status` 查看已授权设备、上次通信、授权到期时间和权限。编号仅用于本次授权。授权结束后重新运行配对命令。卸载前先停止共享，再删除解压目录。
 
 ### 可选权限
 
@@ -66,7 +66,7 @@
 <a id="en"></a>
 ## Connect over SSH
 
-**Upgrading to build 2?** Stop sharing with Ctrl+C, unpack the entire new archive into a separate directory and pair again. Keep the client and its host on the same version.
+**Upgrading to build 3?** Stop sharing with Ctrl+C, unpack the entire new archive into a separate directory and pair again. Keep the client and its host on the same version.
 
 Use the non-root Linux account that normally runs your signed-in Codex CLI. You also need a separately installed CodeTinue iPhone app supporting `cc-live-4`. No Mac, graphical desktop, Go or Python is required. Start with a spare device and a non-sensitive workspace.
 
@@ -74,7 +74,7 @@ Use the non-root Linux account that normally runs your signed-in Codex CLI. You 
 2. Use a trusted UTF-8 terminal without recording. Enlarge it if needed. Scan the QR within two minutes, check the project and permissions, then compare the full codes. Type the last four characters only if both codes match. Otherwise press Ctrl+C.
 3. Keep the process in the foreground. By default the phone can read progress and the latest text results from up to 16 recent threads in the exact project directory over the past 24 hours. Other clients’ progress depends on saved records.
 4. To send follow-ups to eligible idle threads, start a new pairing with `--allow-send` only on a trusted workspace with no other writers. Messages may consume quota and invoke configured tools. Add `--include-exec` to show batch results, which always remain read-only. No remote approvals, media previews, unattended access or remote shell are provided.
-5. A grant covers one phone for up to 30 minutes from startup. Press Ctrl+C or run `./codetinue revoke` in the extracted folder under the same user and container. Check with `./codetinue status`. Pair again after expiry. Stop sharing before deleting the extracted folder. Revocation cannot erase phone copies or undo submitted work.
+5. A grant covers one phone for up to 30 minutes from startup. Press Ctrl+C or run `./codetinue revoke` in the extracted folder under the same user and container. Use `./codetinue status` to see the authorized device, last contact, expiry and permissions. The short ID lasts for one grant. Pair again after expiry. Stop sharing before deleting the extracted folder. Revocation cannot erase phone copies or undo submitted work.
 
 Open an active task to see recorded progress and history. With `--allow-send`, select an idle completed test thread and send a short follow-up. Check the new turn and final result in the same conversation. A partial feed keeps readable threads available. If the list cannot be read, sending pauses until a successful refresh. A terminated CLI or expired grant requires a new pairing.
 

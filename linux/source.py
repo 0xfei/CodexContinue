@@ -2,15 +2,15 @@
 import hashlib, pathlib, sys, zipfile
 base = pathlib.Path(__file__).resolve().parents[1]
 dest = pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else base / "dist/linux"
-out = dest / "CodeTinue-0.3.0-linux.2-source.zip"
+out = dest / "CodeTinue-0.3.0-linux.3-source.zip"
 out.parent.mkdir(parents=True,exist_ok=True)
 sources = """
-LICENSE go.mod go.sum linux/main_linux.go linux/feed_linux.go linux/rpc_linux.go
+LICENSE go.mod go.sum linux/main_linux.go linux/devices.go linux/devices_test.go linux/feed_linux.go linux/rpc_linux.go
 linux/feed_linux_test.go linux/live_linux_test.go linux/README.md linux/build.sh
 linux/source.py linux/tests/README.md linux/tests/stage.sh linux/tests/lab.py
 internal/guidance/guard.go internal/pair/wire.go internal/link/link.go
 internal/link/region.go internal/link/localregion.go pilot/live/wire/wire.go
-pilot/live/mac/main.go pilot/live/mac/loop.go pilot/live/mac/region.go
+pilot/live/mac/main.go pilot/live/mac/loop.go pilot/live/mac/region.go pilot/live/mac/name.go
 scripts/notices.py scripts/tags.py
 linux/tests/shared.py
 """

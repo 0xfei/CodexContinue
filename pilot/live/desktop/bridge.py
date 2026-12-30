@@ -201,11 +201,14 @@ class Bridge:
             if op=='initial':
                 print("已授权，发送",len(self.lib.items),"项成果，含",len(self.lib.refs),"个图片引用。",flush=True)
             return dict(Status='ok',View=view)
-        if op=='result':
-            self.lib.refresh(True)
+        if op in ("block","piece","source","prefix"):
+            return self.lib.block(ev["ID"],self.sync()["Rows"],op)
+        if op in ("result","files"):
+            if op=="result":self.lib.refresh(True)
             key=ev['ID']
             if not any(r['revision']==key and not r.get("Job") for r in self.sync()['Rows']):
                 return dict(Status="expired")
+            if op=="files":return self.lib.originals_for(key)
             body=self.lib.outputs.get(key)
             return dict(Status="ok",Body=body) if body else dict(Status="expired")
         if op in ("history","tiny","cover","clip","preview","thumbs"):

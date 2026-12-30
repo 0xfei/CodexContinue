@@ -37,18 +37,19 @@ type ownerReply struct {
 	View   *w.View
 }
 type Gate struct {
-	mu        sync.Mutex
-	invite    w.Invite
-	candidate key.NodePublic
-	pub       []byte
-	paired    bool
-	quota     bool
-	stopped   bool
-	until     time.Time
-	grantID   string
-	offer     g.Offer
-	pending   g.Action
-	call      func(event) ownerReply
+	mu          sync.Mutex
+	invite      w.Invite
+	candidate   key.NodePublic
+	pub         []byte
+	paired      bool
+	quota       bool
+	stopped     bool
+	until       time.Time
+	grantID     string
+	displayName string
+	offer       g.Offer
+	pending     g.Action
+	call        func(event) ownerReply
 }
 
 func (s *Gate) allowed(k key.NodePublic) bool {
@@ -126,11 +127,11 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 	if !s.paired || s.candidate != k || q.Token != "" || len(q.Public) != 0 {
 		return status("denied")
 	}
-	if (q.Op == "history" || q.Op == "clip" || q.Op == "cover" || q.Op == "tiny") && len(q.ID) >= 32 && len(q.ID) <= 40 {
+	if (q.Op == "history" || q.Op == "block" || q.Op == "piece" || q.Op == "prefix" || q.Op == "clip" || q.Op == "cover" || q.Op == "tiny") && len(q.ID) >= 32 && len(q.ID) <= 40 {
 		r := s.call(event{Op: q.Op, ID: q.ID})
 		return w.Response{Status: r.Status, Body: r.Body, Images: r.Images}
 	}
-	if q.Op == "result" && len(q.ID) == 32 {
+	if (q.Op == "result" || q.Op == "files" || q.Op == "source") && len(q.ID) == 32 {
 		r := s.call(event{Op: q.Op, ID: q.ID})
 		return w.Response{Status: r.Status, Body: r.Body}
 	}
@@ -164,7 +165,13 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 			return status("unchanged")
 		}
 		s.compatible(v, q.ID)
-		return w.Response{Status: "ok", View: v}
+		// Opt-in on a full read, after pairing only. Older clients still see
+		// the original frame and older Macs return a view without Body.
+		response := w.Response{Status: "ok", View: v}
+		if s.quota && q.ID == "feed:name" {
+			response.Body = s.displayName
+		}
+		return response
 	}
 	if q.Command == nil {
 		return status("denied")
@@ -251,7 +258,7 @@ func main() {
 	}
 	writer := json.NewEncoder(os.Stdout)
 	reader := json.NewDecoder(os.Stdin)
-	s := &Gate{grantID: pair.Random(16), until: time.Now().Add(30 * time.Minute)}
+	s := &Gate{displayName: computerName(), grantID: pair.Random(16), until: time.Now().Add(30 * time.Minute)}
 	s.call = func(ev event) ownerReply {
 		var response ownerReply
 		if writer.Encode(ev) != nil || reader.Decode(&response) != nil {

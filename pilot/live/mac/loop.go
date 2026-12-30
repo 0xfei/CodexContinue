@@ -23,3 +23,5 @@ func region() (*tailcfg.DERPRegion, error) {
 	return &tailcfg.DERPRegion{RegionID: 1, RegionCode: "lab", Nodes: []*tailcfg.DERPNode{{Name: "1a", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none", STUNPort: -1, DERPPort: s.Listener.Addr().(*net.TCPAddr).Port, InsecureForTests: true}}}, nil
 }
 func compact(s *tc.Server, _ *tailcfg.DERPRegion) tc.Addr { return s.TailcatAddr() }
+
+func computerName() string { return "Fixture Mac" }

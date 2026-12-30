@@ -11,35 +11,29 @@
   The simplest way to manage Codex sessions remotely from your iPhone.
 </p>
 
-| 为什么选 CodeTinue？ | Why CodeTinue? |
-| --- | --- |
-| **手机端通常不需要翻墙。** 扫码连接 Mac 或 Linux，优先直连，必要时走中继。 | **Scan to connect to Mac or Linux.** Devices connect directly when possible and use a relay when needed. |
-| **不用翻聊天记录。** 进行中和最近完成分开显示。看完最新成果，直接在原会话追问。 | **Skip the chat history.** See active tasks and the latest result per thread, then reply in place. |
-| **按需看成果。** 长文先看摘要。Mac 支持图片缩放和视频分段加载，Linux 支持文字。 | **Preview results.** Start with text summaries. Mac also offers resized images and video loaded in segments. |
-| **设备间端到端加密。** 核码后才共享，随时可撤销。无需注册 CodeTinue，不同步完整对话。 | **End-to-end encryption.** Verify codes before sharing. Revoke anytime. No CodeTinue account or full chat sync. |
+<a id="zh"></a>
+
+## 为什么选 CodeTinue？ · [English](#en)
+
+- **手机端通常不需要翻墙。** 扫码连接 Mac 或 Linux，优先直连，必要时走中继。
+- **不用翻聊天记录。** 进行中和最近完成分开显示。看完最新成果，直接在原会话追问。
+- **按需看成果。** 长文先看摘要。Mac 支持图片、音视频和文档下载，Linux 支持文字。
+- **端到端加密。** 核码后才共享，随时可撤销。CodeTinue 不在云端保存任务或对话，手机可保留已同步内容。
+- **无需额外登录。** iPhone、Mac 和 Linux 均无需登录 CodeTinue。电脑沿用已有的 Codex 登录，手机扫码核对即可。
 
 <p align="center">
-  <a href="docs/images/iphone-devices.png"><img src="docs/images/iphone-devices.png" width="28%" alt="管理设备和查看剩余额度 / Manage devices and check remaining quota"></a>
+  <a href="docs/images/iphone-devices.png"><img src="docs/images/iphone-devices.png" width="17%" align="middle" alt="iPhone · 管理设备和查看剩余额度"></a>
   &nbsp;
-  <a href="docs/images/iphone-progress.png"><img src="docs/images/iphone-progress.png" width="28%" alt="跟进任务，在原会话里发消息 / Track progress and reply in the same thread"></a>
+  <a href="docs/images/iphone-progress.png"><img src="docs/images/iphone-progress.png" width="17%" align="middle" alt="iPhone · 跟进任务和回复"></a>
   &nbsp;
-  <a href="docs/images/iphone-results.png"><img src="docs/images/iphone-results.png" width="28%" alt="查看已完成任务的文字、图片和视频 / Review results, images and videos"></a>
+  <a href="docs/images/iphone-results.png"><img src="docs/images/iphone-results.png" width="17%" align="middle" alt="iPhone · 查看已完成成果"></a>
+  &nbsp;
+  <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="38%" align="middle" alt="Mac · 已授权设备、上次通信和授权到期时间"></a>
   <br>
-  <sub>iPhone 模拟器 · 示例数据 / iOS Simulator · Sample data</sub>
+  <sub>iPhone 模拟器与 Mac 构建 6 · 示例数据 · 点击放大</sub>
 </p>
 
-<p align="center">
-  <a href="docs/images/iphone-devices-en.png"><img src="docs/images/iphone-devices-en.png" width="21%" align="middle" alt="iPhone · Devices and remaining quota"></a>
-  &nbsp;
-  <a href="docs/images/iphone-tasks-en.png"><img src="docs/images/iphone-tasks-en.png" width="21%" align="middle" alt="iPhone · Active tasks and suggested follow-ups"></a>
-  &nbsp;
-  <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="47%" align="middle" alt="Mac · 已授权设备、上次通信和授权到期时间 / Authorized devices, last activity and expiry"></a>
-  <br>
-  <sub>iPhone 英文版模拟器 · Mac 开发版 / English iOS Simulator · Mac development build</sub>
-</p>
-
-**已授权设备 · Authorized devices**　Mac 点击最右侧的「已授权设备」。Linux 在同一用户的另一个终端查看。<br>
-On Mac, click **已授权设备** on the right. On Linux, run this in a second terminal as the same user.
+**已授权设备**　Mac 点最右侧的「已授权设备」。Linux 在同一用户的另一个终端查看。
 
 ```console
 $ ./codetinue status
@@ -49,17 +43,15 @@ iPhone · 7C3A    近期活跃
 权限      只读
 ```
 
-<sub>开发版预览，当前下载包尚未包含设备详情。编号仅用于本次授权。 / Preview only. Current downloads lack these details. The short ID lasts for one grant.</sub>
+<sub>编号仅用于本次授权。近期活跃表示过去 60 秒内有通信。</sub>
 
-<a id="zh"></a>
-
-## 安装与使用 · [English](#en)
+## 安装与使用
 
 **iPhone** 版计划近期上架 App Store，下载链接将在这里公布。目前需使用支持 `cc-live-4` 的测试版。
 
 ### Mac
 
-1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
+1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.6/CodeTinue-0.3.0-6-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
 2. 用 iPhone 扫码，核对两端确认码后点「允许连接」。共享当前用户各项目中受支持的会话。点菜单栏蜜蜂可重新扫码，点「卸载」撤销授权。
 
 ### Linux
@@ -78,15 +70,37 @@ iPhone · 7C3A    近期活跃
 
 **隐私与连接**　电脑需能使用 Codex，首次连接需能访问中继。中继可见 IP、时间和流量大小。切网超时可点「重试」。撤销不会删除手机已保存的副本。[隐私](PRIVACY.md) · [安全](SECURITY.md)
 
+---
+
 <a id="en"></a>
 
-## Setup · [简体中文](#zh)
+## Why CodeTinue? · [简体中文](#zh)
+
+- **Scan to connect to Mac or Linux.** Devices connect directly when possible and use a relay when needed.
+- **Skip the chat history.** See active tasks and the latest result per thread, then reply in place.
+- **Preview results.** Start with text summaries. Mac supports image, audio, video and document downloads. Linux supports text.
+- **End-to-end encryption.** Verify codes before sharing. Revoke anytime. CodeTinue stores no tasks or chats in the cloud. Your phone can keep synced copies.
+- **No extra sign-in.** No CodeTinue login on iPhone, Mac or Linux. Scan and verify on your phone. Your computer uses its existing Codex sign-in.
+
+<p align="center">
+  <a href="docs/images/iphone-devices-en.png"><img src="docs/images/iphone-devices-en.png" width="21%" align="middle" alt="iPhone · Devices and remaining quota"></a>
+  &nbsp;
+  <a href="docs/images/iphone-tasks-en.png"><img src="docs/images/iphone-tasks-en.png" width="21%" align="middle" alt="iPhone · Active tasks and suggested follow-ups"></a>
+  &nbsp;
+  <a href="docs/images/mac-devices-en.png"><img src="docs/images/mac-devices-en.png" width="47%" align="middle" alt="Mac · Authorized devices, last activity and expiry"></a>
+  <br>
+  <sub>Sample data · iOS Simulator and English Mac preview. Mac build 6 ships in Chinese. Click to enlarge.</sub>
+</p>
+
+**Authorized devices** · On Mac, click **已授权设备** on the right. On Linux, run `./codetinue status` in another terminal as the same user. The short ID lasts for one grant. Recent activity means communication in the last 60 seconds.
+
+## Setup
 
 **iPhone** · We plan to launch on the App Store soon and will post the link here. For now, use the `cc-live-4` beta.
 
 ### Mac
 
-1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip), unzip it, open it and click **安装** (Install).
+1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.6/CodeTinue-0.3.0-6-macos-arm64-notarized.zip), unzip it, open it and click **安装** (Install).
 2. Scan with your iPhone. If the codes match, click **允许连接** (Allow connection). Sharing covers eligible sessions across your projects. Click the menu bar bee to pair again or uninstall to revoke access.
 
 ### Linux
@@ -107,7 +121,7 @@ Only the selected project is shared, read-only by default. Add `--allow-send` on
 
 ---
 
-[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2)
+[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.6) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.6/CodeTinue-0.3.0-6-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.3)
 
 [工作原理 / Architecture](docs/architecture.md) · [自行构建 / Build](BUILD.md) · [参与贡献 / Contributing](CONTRIBUTING.md)
 
