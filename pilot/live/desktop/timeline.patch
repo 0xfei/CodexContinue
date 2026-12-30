@@ -1,0 +1,23 @@
+--- a/main.go
++++ b/main.go
+@@ -29,6 +29,8 @@
+ 
+ // Only queue-enabled Mac builds register the next-turn owner.
+ var newNextTurn func() nextTurnOwner
++
++var readTimeline func(*Gate, w.Request) (w.Response, bool)
+ 
+ type nextTurnOwner interface {
+ 	project(*Gate, ownerReply)
+@@ -304,6 +306,11 @@
+ 		}
+ 		return r
+ 	}
++	if readTimeline != nil {
++		if result, handled := readTimeline(s, q); handled {
++			return result
++		}
++	}
+ 	if (q.Op == "history" || q.Op == "block" || q.Op == "piece" || q.Op == "prefix" || q.Op == "clip" || q.Op == "cover" || q.Op == "tiny") && len(q.ID) >= 32 && len(q.ID) <= 40 {
+ 		r := s.call(event{Op: q.Op, ID: q.ID})
+ 		return w.Response{Status: r.Status, Body: r.Body, Images: r.Images}

@@ -49,7 +49,7 @@ class DesktopBridge(base.DesktopBridge):
         if method=="thread/queue/add":
             if params["clientUserMessageId"]!=ev["ID"] or params["input"]!=self.inputs(ev):
                 raise RuntimeError("content changed")
-            profile=next_turn.profile(path,cwd,tid,turn)
+            profile=self.policy(path,cwd,tid,turn,verify=True)
             if not profile or ev.get("QueueAccess") not in (7,15) or (
                     profile[0]=="auto_review" and ev["QueueAccess"]!=15):
                 raise RuntimeError("permission changed")

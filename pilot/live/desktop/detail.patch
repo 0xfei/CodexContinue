@@ -1,0 +1,58 @@
+--- a/main.go
++++ b/main.go
+@@ -167,5 +167,15 @@
+ 	return err == nil
+ }
+-func (s *Gate) compatible(v *w.View, id string) {
++func (s *Gate) compatible(v *w.View, id string, detail bool) {
++	// The peer verifies canonical JSON. Optional fields must be omitted,
++	// not merely ignored, for phones that predate rich session details.
++	if !detail {
++		for i := range v.Rows {
++			v.Rows[i].Conversation, v.Rows[i].Round = "", ""
++		}
++		if v.Current != nil {
++			v.Current.Conversation, v.Current.Round = "", ""
++		}
++	}
+ 	if !s.quota {
+ 		v.Quota = nil
+@@ -223,5 +233,5 @@
+ 	v.View.BindingID = s.grantID
+ 	v.View.Generation = s.generation()
+-	s.compatible(v.View, q.ID)
++	s.compatible(v.View, q.ID, false)
+ 	return w.Response{Status: "paired", View: v.View}
+ }
+@@ -260,5 +270,5 @@
+ 		q.ID = "feed:" + strings.TrimPrefix(q.ID, "feed:question-1:")
+ 	}
+-	detail := wantQuestions && strings.HasPrefix(q.ID, "feed:detail-1:")
++	detail := q.Op == "read" && strings.HasPrefix(q.ID, "feed:detail-1:")
+ 	if detail {
+ 		q.ID = "feed:" + strings.TrimPrefix(q.ID, "feed:detail-1:")
+@@ -387,4 +397,7 @@
+ 	if q.Op == "read" {
+ 		flags := s.accessEpoch
++		if detail {
++			flags += ":detail-1"
++		}
+ 		if v.Current != nil && v.Current.Queue != nil {
+ 			flags += ":" + v.Current.Queue.Revision
+@@ -408,5 +421,5 @@
+ 			s.durable.refreshed = true
+ 		}
+-		s.compatible(v, q.ID)
++		s.compatible(v, q.ID, detail)
+ 		// Opt-in on a full read, after pairing only. Older clients still see
+ 		// the original frame and older Macs return a view without Body.
+--- a/wire.go
++++ b/wire.go
+@@ -139,4 +139,7 @@
+ type Row struct {
+ 	Questions []Question `json:",omitempty"`
++	// Read-only presentation identities, independent of action capabilities.
++	Conversation string  `json:",omitempty"`
++	Round        string  `json:",omitempty"`
+ 	Queue     *Queue     `json:",omitempty"`
+ 	History   string     `json:",omitempty"`

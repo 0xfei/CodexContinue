@@ -1,8 +1,8 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 15 的安装包和 Linux 客户端源码。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 18 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 15 release and Linux sources. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 18 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 
@@ -38,6 +38,9 @@ python3 -IB pilot/live/desktop/test_gate.py
 python3 -IB pilot/live/desktop/build.py "$work/output" --python-src "$work/Python-3.13.18"
 python3 -IB pilot/live/desktop/test_index.py "$work/output/CodeTinue.app"
 python3 -IB pilot/live/desktop/test_questions.py "$work/output/CodeTinue.app"
+python3 -IB pilot/live/desktop/test_detail.py "$work/output/CodeTinue.app"
+python3 -IB pilot/live/desktop/test_large.py "$work/output/CodeTinue.app"
+python3 -IB pilot/live/desktop/test_timeline.py "$work/output/CodeTinue.app"
 printf '%s\n' "$work/output/CodeTinue.app"
 ```
 
@@ -49,24 +52,28 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 
 The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. The gate tests in `test_gate.py` use the same Mac source overlay as the app and run with the Go race detector. Never distribute a test build.
 
-### Mac 构建 15 / Mac build 15
+### Mac 构建 18 / Mac build 18
 
-请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)和[问答补丁](pilot/live/desktop/questions.patch)，再通过 Go 的 `-overlay` 加载临时副本和[问答处理代码](pilot/live/desktop/questions.go.in)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
+请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)、[问答补丁](pilot/live/desktop/questions.patch)、[会话详情补丁](pilot/live/desktop/detail.patch)、[大图续接补丁](pilot/live/desktop/large.patch)和[时间线补丁](pilot/live/desktop/timeline.patch)，再通过 Go 的 `-overlay` 加载临时副本、[问答处理代码](pilot/live/desktop/questions.go.in)和[时间线读取代码](pilot/live/desktop/timeline_darwin.go.in)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
 
-Use `build.py` to include all Mac features. It applies the three patches above to temporary copies and adds the question handler through a Go overlay. The shared source files stay unchanged.
+Use `build.py` to include all Mac features. It applies the six patches above to temporary copies and adds the question and timeline handlers through a Go overlay. The shared source files stay unchanged.
 
 核对版本 / Verify the build
 
 ```sh
 info="$work/output/CodeTinue.app/Contents/Info.plist"
 test "$(plutil -extract CFBundleShortVersionString raw "$info")" = 0.1.0
-test "$(plutil -extract CFBundleVersion raw "$info")" = 15
-test "$(plutil -extract CodeTinueVersion raw "$info")" = 15
+test "$(plutil -extract CFBundleVersion raw "$info")" = 18
+test "$(plutil -extract CodeTinueVersion raw "$info")" = 18
 ```
 
 `test_questions.py` 使用构建产物中的服务脚本和合成问题，检查同名题目、电脑抢先回答、原轮结束、过期、权限和重复提交。无需配对。普通桌面独占会话仍需在电脑上回答。
 
 `test_questions.py` runs the bundled scripts against synthetic questions. It checks question identity, answers submitted first on the computer, turn changes, expiry, permissions and duplicate replies. No pairing is required. Questions in desktop sessions without a shared connection must be answered on the computer.
+
+`test_detail.py` 检查输入、进展和原会话续接。`test_large.py` 验证大型会话中的权限缓存和失效条件。`test_timeline.py` 使用构建产物内的服务和临时数据检查同轮追加、图片、历史连续性、服务重启及授权隔离。
+
+Run `test_detail.py` to verify prompts, progress and follow-ups in the original thread. `test_large.py` tests permission caching and invalidation for large sessions. `test_timeline.py` checks same-turn additions, images, continuity, restarts and grant isolation using the bundled service and synthetic data.
 
 ## 界面语言验证 / Language checks
 

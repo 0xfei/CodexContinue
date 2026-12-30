@@ -1,0 +1,45 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+
+	w "continue.local/readout/pilot/live/wire"
+)
+
+func init() { readTimeline = timelineRead }
+
+// Called under the usual authenticated, unexpired view grant. A timeline
+// request never negotiates a write capability or changes the current feed.
+func timelineRead(s *Gate, q w.Request) (w.Response, bool) {
+	isPage := q.Op == "history" && (strings.HasPrefix(q.ID, "t1:") || strings.HasPrefix(q.ID, "p1:"))
+	isPhoto := (q.Op == "tiny" || q.Op == "preview") && strings.HasPrefix(q.ID, "tm")
+	if !isPage && !isPhoto {
+		return w.Response{}, false
+	}
+	if q.Command != nil || s.grantID == "" || len(q.ID) != 35 && isPage || len(q.ID) != 32 && isPhoto {
+		return status("denied"), true
+	}
+	prefix := 3
+	if isPhoto {
+		prefix = 2
+	}
+	if _, err := hex.DecodeString(q.ID[prefix:]); err != nil {
+		return status("denied"), true
+	}
+	raw, _ := json.Marshal([]any{"timeline-1", s.grantID, s.generation()})
+	scope := sha256.Sum256(raw)
+	r := s.call(event{Op: q.Op, ID: q.ID, Value: hex.EncodeToString(scope[:])})
+	if r.Status != "ok" {
+		return status(r.Status), true
+	}
+	if isPhoto {
+		return w.Response{Status: "ok", Images: r.Images}, true
+	}
+	if len(r.Body) > 768<<10 || !json.Valid([]byte(r.Body)) {
+		return status("expired"), true
+	}
+	return w.Response{Status: "ok", Code: "timeline-1", Body: r.Body}, true
+}

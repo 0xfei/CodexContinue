@@ -19,13 +19,19 @@ The selected project name, thread names, status, timestamps, progress and latest
 
 兼容的长期配对设备可以查看当前轮次的题目与选项。用户提交的选择或文字会随原题发回支持的 Codex 会话，可能保存在原会话记录中。
 
-构建 15 新增长期配对时，在 Mac 核码并允许连接即授予查看会话与成果、继续已完成的会话、向进行中的开发会话追加需求和沿用原会话自动审批设置的权限。已有配对保留原授权范围。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
+构建 18 新增长期配对时，在 Mac 核码并允许连接即授予查看会话与成果、继续已完成的会话、向进行中的开发会话追加需求和沿用原会话自动审批设置的权限。已有配对保留原授权范围。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
 
 CodeTinue 没有自建账号或任务同步服务。公共目录或中继可见 IP 地址、时间和流量大小。Mac 的「卸载」阻止此版本的新操作，不会删除手机副本、取消已在执行的 Codex 工作或撤销独立旧版授权。异常退出可能留下临时文件。[实现入口](docs/architecture.md)
 
 A compatible paired iPhone can display questions and choices from the current turn. Your selected or typed answer is sent with the question to the supported Codex session and may remain in its history.
 
-Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. In build 15, confirming a new persistent pairing on the Mac grants access to view sessions and results, continue completed threads, send to active development threads and reuse their automatic review settings. Existing grants retain their saved scope. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
+Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. In build 18, confirming a new persistent pairing on the Mac grants access to view sessions and results, continue completed threads, send to active development threads and reuse their automatic review settings. Existing grants retain their saved scope. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
+
+### 会话历史 / Session history
+
+在兼容的 iPhone 上打开详情后，Mac 通过 `cc-live-4` 的只读扩展 `timeline-1` 返回最近一段输入与输出。向上查看时可逐段读取近 24 小时的历史，包括输入文字、进展、回复和按需请求的图片。手机可在受保护的本地缓存中保存已查看的历史内容和缩略图。相邻间隔不超过 30 分钟时自动衔接已验证的缓存。缓存不能授权发送消息。
+
+When you open a thread on a compatible iPhone, the Mac uses `timeline-1`, a read-only extension to `cc-live-4`, to return the latest prompt and output. You can request earlier entries from the past 24 hours one at a time, including prompts, progress, replies and images on demand. The phone can keep viewed history and thumbnails in protected local storage. It joins verified adjacent cached entries up to 30 minutes apart. Cached entries cannot authorize messages.
 
 ### Mac 本地排队 / Mac queue
 

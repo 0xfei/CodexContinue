@@ -83,7 +83,8 @@ def suggestion(text):
             return value
     return ""
 
-def events(path,remaining=256<<20,*,contexts=False):
+def events(path,remaining=256<<20,*,contexts=False,inputs=False):
+    limit=(12<<20) if inputs else 300000
     with path.open("rb") as f:
         end=f.seek(0,2)
         carry=b""
@@ -95,9 +96,10 @@ def events(path,remaining=256<<20,*,contexts=False):
             lines=f.read(n).split(b"\n")
             lines[-1]+=carry
             carry=lines.pop(0) if end else b""
-            if len(carry)>300000:carry=b'!oversize'
+            if len(carry)>limit:carry=b'!oversize'
             for b in reversed(lines):
-                if len(b)>300000:continue
+                if len(b)>limit:continue
+                if inputs and b'"event_msg"' not in b[:140]:continue
                 if contexts:
                     if b'"turn_context"' not in b[:140]:continue
                 elif not (b'"event_msg"' in b[:140] or b'"response_item"' in b[:140]):continue
@@ -117,6 +119,66 @@ def events(path,remaining=256<<20,*,contexts=False):
                             c.get("type")=="output_text" and isinstance(c.get("text"),str)]
                     yield dict(type="agent_message",phase=p["phase"],message="\n".join(pieces),
                                turn_id=p.get("turn_id")),stamp
+
+def prompt_parts(part,turn,tid):
+    if part.get("thread_id") not in (None,tid) or part.get("turn_id") not in (None,turn):return
+    if part.get("type")=="user_message":
+        return part.get("message"),part.get("local_images"),part.get("images"),None
+    if (part.get("type")!="item_completed" or part.get("turn_id")!=turn or
+            part.get("thread_id")!=tid):return
+    item=part.get("item")
+    if not isinstance(item,dict) or item.get("type")!="UserMessage":return
+    content=item.get("content")
+    if not isinstance(content,list) or not isinstance(item.get("id"),str) or not item["id"]:return
+    texts,local,images=[],[],[]
+    for element in content:
+        if not isinstance(element,dict):continue
+        kind=element.get("type")
+        if kind=="text" and isinstance(element.get("text"),str):texts.append(element["text"])
+        elif kind=="image":images.append(element.get("image_url"))
+        elif kind=="local_image":local.append(element.get("path"))
+    return "\n".join(texts),local,images,item["id"]
+
+def turn_input(path,turn,cwd,tid):
+    # Only explicit user events inside the matching lifecycle. In particular,
+    # role=user response items may also contain injected project instructions.
+    messages,seen=[],set()
+    last=None
+    for part,stamp in events(path,inputs=True):
+        kind=part.get("type")
+        if kind=="task_complete" and part.get("turn_id")==turn:continue
+        if kind in BOUNDARIES:
+            if kind=="task_started" and part.get("turn_id")==turn:return messages[::-1]
+            return []
+        parts=prompt_parts(part,turn,tid)
+        if not parts:continue
+        raw,local,images,uid=parts
+        if not isinstance(raw,str) or len(raw)>65536:continue
+        if raw.lstrip().startswith(("<send_user_message_question_reply>","<environment_context>","<instructions>","# AGENTS.md instructions")):continue
+        if uid:
+            if uid in seen:continue
+            seen.add(uid)
+        # Preserve whitespace and line breaks while applying the feed's privacy filters.
+        text="\n".join(scrub(line) for line in without_annotations(raw).split("\n"))
+        photos=[]
+        for name in (local[:8] if isinstance(local,list) else []):
+            if not isinstance(name,str):continue
+            ref=image_ref(name,cwd,tid)
+            if ref and ref not in photos:photos.append(ref)
+        for url in (images[:8] if isinstance(images,list) else []):
+            if not isinstance(url,str) or not re.match(r"^data:image/(?:png|jpeg|webp|heic);base64,",url):continue
+            try:data=base64.b64decode(url.partition(",")[2],validate=True)
+            except ValueError:continue
+            if data and data not in photos:photos.append(data)
+        if not text and not photos:continue
+        # Transitional rollouts can emit both representations of one input.
+        if last and last[0]!=kind and last[1:]==(raw,photos):
+            last=None
+            continue
+        last=kind,raw,photos
+        messages.append((instant(stamp),text,photos))
+        if len(messages)>32 or sum(len(x) for _,_,pics in messages for x in pics if isinstance(x,bytes))>16<<20:return []
+    return []
 
 def excerpt(message):
     if not isinstance(message,str):return ""
@@ -332,6 +394,12 @@ def media_header(ref):
     return (ext==".flac" and head.startswith(b"fLaC")) or (ext==".caf" and head.startswith(b"caff"))
 
 def thumbnail(ref,kind,index=0):
+    if isinstance(ref,bytes):
+        if kind not in ("preview","thumbs"):return b""
+        try:
+            r=subprocess.run([OUT/"Media",kind],input=ref,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=6)
+            return r.stdout if not r.returncode else b""
+        except (OSError,subprocess.TimeoutExpired):return b""
     path,*expected=ref
     try:
         with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
@@ -378,6 +446,17 @@ def last_limits(path):
             return observed,windows
     except (ValueError,KeyError,AttributeError,TypeError,OverflowError,OSError,RuntimeError):pass
     return 0,{}
+
+def prompt_changed(path,old,new):
+    if old==new:return False
+    if not old or not new or old[:2]!=new[:2] or not 0<new[2]-old[2]<=1<<20:return True
+    try:
+        with path.open("rb") as stream:
+            stream.seek(max(0,old[2]-1))
+            if old[2] and stream.read(1)!=b"\n":return True
+            tail=stream.read(new[2]-old[2])
+        return b'"UserMessage"' in tail or b'"user_message"' in tail
+    except OSError:return True
 
 def file_version(path):
     try:st=path.stat()
@@ -458,6 +537,10 @@ class Library:
         self.live_targets={}
         self.turns={}
         self.history={}
+        self.display_salt=secrets.token_bytes(32)
+        self.rounds={}
+        self.inputs={}
+        self.input_refs={}
         self.videos={}
         self.originals={}
         self.documents={}
@@ -474,12 +557,15 @@ class Library:
     def refresh(self,force=False):
         # A phone poll may arrive before the periodic rescan. Rollout appends
         # need not change SQLite, and newly indexed threads have no cached path.
-        if (not force and time.monotonic()-self.updated<3 and self.watched
+        if (not force and not self.partial and time.monotonic()-self.updated<3 and self.watched
                 and all(file_version(p)==v for p,v in self.watched.items())):return
         db=CODEX/"state_5.sqlite"
         watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"),db.with_name(db.name+"-shm"),db.with_name(db.name+"-journal"))}
         rows,refs,items,running,outputs=[],{},{},{},{}
         history,turns,videos,probes={},{},{},{}
+        rounds={}
+        def identity(*parts):
+            return hashlib.blake2b(json.dumps(parts).encode(),key=self.display_salt,digest_size=16).hexdigest()
         live_targets={}
         originals={}
         documents={}
@@ -532,6 +618,11 @@ class Library:
                 info=(tid,p,cwd,last[0].get('turn_id'),last[0]['type'])
                 title=clean(name,48) or "会话 "+tid[-5:]
                 project=clean(cwd.name,45)
+                target=info[3] if active else (finished[0].get("turn_id") if finished else None)
+                display=dict(Conversation=identity(tid))
+                if isinstance(target,str) and target:
+                    display["Round"]=identity(tid,target)
+                    rounds[display["Round"]]=(p,target,cwd,tid)
                 if active:
                     turns[tid]=(info[3],last[1])
                     ref=self.running[tid] if self.turns.get(tid)==turns[tid] else token()
@@ -552,7 +643,7 @@ class Library:
                     prior=next((r.get("History") for r in self.rows if r["revision"]==ref),None)
                     key=prior if prior and self.history.get(prior)==lines else token()
                     history[key]=lines
-                    rows.append(dict(Job=True,Title=title,Project=project,
+                    rows.append(dict(**display,Job=True,Title=title,Project=project,
                       Summary=excerpt(lines[0]["Text"]) if lines else "",Ended=instant(last[1]),
                       Updated=lines[0]["Time"] if lines else 0,History=key if lines else "",revision=ref))
                     continue
@@ -634,7 +725,7 @@ class Library:
                 outputs[ref]=output
                 detail=output if len(output)<=1400 else output[:1399]+"…"
                 items[ref]=key
-                row=dict(revision=ref,threadRef=previous.get('threadRef') or token(),turnRef=previous.get('turnRef') or token(),
+                row=dict(**display,revision=ref,threadRef=previous.get('threadRef') or token(),turnRef=previous.get('turnRef') or token(),
                     actionRef=previous.get('actionRef') or token(),Title=title,Project=project,
                     Summary=detail[:104],Detail=detail[104:],Suggestion=proposed,Images=images,Videos=clips,Ended=ended,
                     CanEdit=can_edit,
@@ -649,24 +740,52 @@ class Library:
             raise IndexUnavailable
         now=millis()
         quota={k:w for k,w in windows.items() if now-newest<86400000 and w["ResetsAt"]*1000>now}
-        if self.index_failed or self.partial!=partial or rows!=self.rows or quota!=self.quota:self.version=token()
+        changed={key for key,(p,*_) in rounds.items() if key in self.rounds and
+                 (self.rounds[key]!=rounds[key] or prompt_changed(p,self.watched.get(p),watched.get(p)))}
+        if changed or self.index_failed or self.partial!=partial or rows!=self.rows or quota!=self.quota:self.version=token()
         self.index_failed=False
         self.partial=partial
         self.quota=quota
         self.rows,self.items,self.refs,self.running=rows,items,refs,running
         self.live_targets=live_targets
+        self.rounds=rounds
+        self.inputs={k:v for k,v in self.inputs.items() if k in rounds and k not in changed and v}
+        for entries in self.inputs.values():
+            for entry in entries:
+                for key in entry["Images"]:refs[key]=self.input_refs[key]
+        self.input_refs={k:v for k,v in self.input_refs.items() if k in refs}
         self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
         self.originals=originals
         self.documents=documents
         self.outputs=outputs
-        self.watched={} if partial else watched
+        self.watched=watched
         self.updated=time.monotonic()
         self.thumbs={k:v for k,v in self.thumbs.items() if k in refs or k in videos}
     def page(self,key):
         ident,_,offset=key.partition(":")
-        if ident not in self.history or not offset.isdecimal() or len(offset)>2:return dict(Status="expired")
+        if not offset.isdecimal() or len(offset)>2:return dict(Status="expired")
         start=int(offset)
-        items=self.history[ident]
+        if ident in self.rounds:
+            if ident not in self.inputs:
+                try:parts=turn_input(*self.rounds[ident])
+                except (OSError,TypeError,ValueError,OverflowError,AttributeError):return dict(Status="expired")
+                entries=[]
+                used=sum(len(v) for v in self.input_refs.values() if isinstance(v,bytes))
+                for stamp,text,photos in parts:
+                    ids=[]
+                    for ref in photos:
+                        if isinstance(ref,bytes):
+                            used+=len(ref)
+                            if used>32<<20:continue
+                        k=token()
+                        self.refs[k]=self.input_refs[k]=ref
+                        ids.append(k)
+                    entries.append(dict(Time=stamp,Text=text,Images=ids))
+                if not entries:return dict(Status="expired")
+                self.inputs[ident]=entries
+            items=self.inputs[ident]
+        elif ident in self.history:items=self.history[ident]
+        else:return dict(Status="expired")
         return dict(Status="ok",Body=json.dumps(dict(Entries=items[start:start+5],More=start+5<len(items)),ensure_ascii=False))
     def small(self,key):
         if key not in self.thumbs:

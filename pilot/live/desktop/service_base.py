@@ -18,37 +18,21 @@ import library
 from bridge import Bridge
 import next_turn
 import questions
+import timeline
 
 UUID=re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
 
 def desktop_profile(path,cwd,turn):
-    # Only known Codex profiles. No unbounded writes, additional writable roots,
-    # network access, or nonstandard approval policies.
-    ctx,_=next(library.events(path,2<<20,contexts=True),({},None))
-    reviewer=ctx.get("approvals_reviewer")
-    if (ctx.get("turn_id")!=turn or ctx.get("cwd")!=str(cwd)
-            or ctx.get("approval_policy")!="on-request" or reviewer not in ("user","auto_review")):return
-    entries=[dict(path=dict(type="special",value=dict(kind="root")),access="read")]
-    sandbox=ctx.get("sandbox_policy")
-    if sandbox==dict(type="workspace-write",network_access=False,
-                     exclude_tmpdir_env_var=False,exclude_slash_tmp=False):
-        entries.append(dict(path=dict(type="path",path=str(cwd)),access="write"))
-        entries.extend(dict(path=dict(type="special",value=dict(kind=k)),access="write")
-                       for k in ("slash_tmp","tmpdir"))
-        entries.extend(dict(path=dict(type="path",path=str(cwd/k)),access="read",missing_path_behavior="skip")
-                       for k in (".git",".agents",".codex",".aws"))
-    elif sandbox!={"type":"read-only"}:return
-    profile=dict(type="managed",network="restricted",file_system=dict(type="restricted",entries=entries))
-    # turn/start may repeat the same read-only .codex entry.
-    if sandbox["type"]=="workspace-write" and ctx.get("permission_profile")!=profile:
-        entries.append(entries[-2])
-    if ctx.get("permission_profile")==profile:
-        return dict(Sandbox=sandbox["type"],Reviewer=reviewer)
+    result=next_turn.Profiles().get(path,cwd,path.stem[-36:],turn)
+    return result[1] if result else None
 
 class DesktopBridge(Bridge):
     """Keep physical identifiers on the authenticated host's private pipe."""
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
+        self.timeline=timeline.Reader()
+        self.profiles=next_turn.Profiles()
+        self.reason=""
         self.native=next_turn.NativeQueue(self)
         self.questions=questions.Questions(self)
 
@@ -56,8 +40,14 @@ class DesktopBridge(Bridge):
         try:self.native.abort()
         finally:super().close()
 
+    def policy(self,path,cwd,tid,turn,*,verify=False):
+        result=self.profiles.get(path,cwd,tid,turn,verify=verify)
+        return result[0] if result else None
+
     def queue_busy(self,client,tid):
-        return self.native.ident is not None or not next_turn.empty(client,tid)
+        busy=self.native.ident is not None or not next_turn.empty(client,tid)
+        if busy:self.reason="queueBusy"
+        return busy
 
     def queue_handoff(self,ev,info):
         return self.native.handoff(ev,info)
@@ -66,17 +56,14 @@ class DesktopBridge(Bridge):
         if self.client or self.waiting or self.lib.partial or view["Phase"]!="feed":return []
 
         targets=[]
-        cached={} if force else getattr(self,"_profiles",{})
-        self._profiles={}
         for ref,info in list(self.lib.live_targets.items())[:8]:
             tid,path,cwd,turn,_=info
             if not isinstance(turn,str) or len(turn)!=36 or ref in self.blocked:continue
             try:
                 version=library.file_version(path)
                 if not version or version!=self.lib.watched.get(path):continue
-                key=(path,version,cwd,turn)
-                allowed=cached[key] if key in cached else desktop_profile(path,cwd,turn)
-                self._profiles[key]=allowed
+                result=self.profiles.get(path,cwd,tid,turn,verify=force)
+                allowed=result[1] if result else None
                 if not allowed:continue
             except (OSError,ValueError,RecursionError):
                 continue
@@ -108,7 +95,7 @@ class DesktopBridge(Bridge):
                 if not version or version!=self.lib.watched.get(path):continue
                 directory=cwd.stat()
                 identity=[tid,turn,str(path),*version[:2],str(cwd),directory.st_dev,directory.st_ino]
-                identity.append(next_turn.profile(path,cwd,tid,turn))
+                identity.append(self.policy(path,cwd,tid,turn))
                 digest=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
                 candidates.append(dict(Identity=digest,Revision=ref,Done=done))
             except next_turn.ERRORS:continue
@@ -122,6 +109,11 @@ class DesktopBridge(Bridge):
 
     def _event(self, ev):
         op=ev["Op"]
+        if timeline.handles(op,ev.get("ID","")):
+            if library.millis()>=self.end:return dict(Status="denied")
+            view=self.sync()
+            rows=view["Rows"]+([view["Current"]] if view.get("Current") else [])
+            return self.timeline.request(ev,self.lib,rows)
         if op in ("queueAbort","receipt") and self.native.ident and ev.get("ID")==self.native.ident:
             return dict(Status=self.native.abort() if op=="queueAbort" else self.native.observe())
         if op in ("submit","reserveAnswer") and ev.get("Kind")=="answer":
@@ -147,7 +139,10 @@ class DesktopBridge(Bridge):
             return dict(Status=ev["Value"] if changed.rowcount==1 else "unverified")
         if op=="read" and ev.get("QueueScan") and not ev.get("Value"):
             self.lib.refresh(True)
+        if op=="submit":self.reason=""
         result=super()._event(ev)
+        if op=="submit" and result["Status"]=="notSent" and self.reason:
+            result["Body"]=self.reason
         if op=="read" and ev.get("QueueScan") and result["Status"]=="ok":
             result["Candidates"]=self.queue_candidates(result["View"])
         if op=="read" and ev.get("Value")=="input-1" and result["Status"]=="ok":

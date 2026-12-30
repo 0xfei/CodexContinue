@@ -1,0 +1,17 @@
+--- a/main.go
++++ b/main.go
+@@ -37,2 +37,3 @@
+ 	submitCompleted(*Gate, event) string
++	completionResponse(string, string) w.Response
+ 	receipt(string) string
+@@ -324,3 +325,3 @@
+ 			if st := s.next.receipt(q.ID); st != "" {
+-				return status(st)
++				return s.next.completionResponse(q.ID, st)
+ 			}
+@@ -611,3 +612,4 @@
+ 		ev.QueueKey, ev.QueueAccess, ev.Value = doneKey, access, "completed-1"
+-		return status(s.next.submitCompleted(s, ev))
++		result := s.next.submitCompleted(s, ev)
++		return s.next.completionResponse(ev.ID, result)
+ 	}

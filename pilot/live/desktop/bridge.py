@@ -286,7 +286,7 @@ class Bridge:
             rows=v["Rows"]+([v["Current"]] if v.get("Current") else [])
             key=ev["ID"].split(":")[0]
             if op=="history":
-                if not any(r.get("History")==key for r in rows):return dict(Status="expired")
+                if not any(key in (r.get("History"),r.get("Round")) for r in rows):return dict(Status="expired")
                 return self.lib.page(ev["ID"])
             if op in ("cover","clip"):
                 if not any(c["ID"]==key for r in rows for c in r.get("Videos",[])):return dict(Status="expired")
@@ -294,6 +294,7 @@ class Bridge:
                 if not any(r["revision"]==key for r in rows):return dict(Status="expired")
             else:
                 if not any(key in r.get("Images",[]) or
+                        any(key in e["Images"] for e in self.lib.inputs.get(r.get("Round"),[])) or
                         any(key in e["Images"] for e in self.lib.history.get(r.get("History"),[])) for r in rows):
                     return dict(Status="expired")
             start=millis()

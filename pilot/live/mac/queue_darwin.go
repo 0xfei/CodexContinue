@@ -19,6 +19,7 @@ type nextTurns struct {
 	dirty    bool
 	entries  map[string]*queuedTurn
 	receipts map[string]string
+	reasons  map[string]string
 	timer    *time.Timer
 	started  string
 	until    int64
@@ -57,6 +58,14 @@ func (q *nextTurns) checkpoint(s *Gate) bool {
 }
 func (q *nextTurns) receipt(id string) string { return q.receipts[id] }
 
+func (q *nextTurns) completionResponse(id, state string) w.Response {
+	r := status(state)
+	if state == "notSent" {
+		r.Code = q.reasons[id]
+	}
+	return r
+}
+
 // A signed direct continuation has no retryable payload. Persist only its
 // operation fence before IPC. On restart, an interrupted observation is unknown.
 func (q *nextTurns) submitCompleted(s *Gate, ev event) string {
@@ -72,7 +81,19 @@ func (q *nextTurns) submitCompleted(s *Gate, ev event) string {
 	if !q.checkpoint(s) {
 		return "notSent"
 	}
-	state := s.call(ev).Status
+	reply := s.call(ev)
+	state := reply.Status
+	if state == "notSent" {
+		// Reasons are optional and scoped to this in-memory grant. Never
+		// forward arbitrary service errors, paths or prompt text to the phone.
+		switch reply.Body {
+		case "profileUnavailable", "accessRequired", "queueBusy":
+			if q.reasons == nil {
+				q.reasons = make(map[string]string)
+			}
+			q.reasons[ev.ID] = reply.Body
+		}
+	}
 	switch state {
 	case "queued", "started":
 		if state == "queued" {
@@ -133,6 +154,7 @@ func (q *nextTurns) pause(s *Gate, revoke bool) {
 			q.timer = nil
 		}
 		clear(q.receipts)
+		clear(q.reasons)
 		q.started = ""
 		if wipeOutbox != nil {
 			wipeOutbox(s)
