@@ -10,6 +10,16 @@ DESK=ROOT
 def run(*args,**kw):
     subprocess.run(args,check=True,cwd=ROOT,timeout=240,**kw)
 
+def check_keychain_target(tags):
+    # Never let a simulator/file-backed grant store enter a queue-enabled app.
+    listing=subprocess.check_output(["go","list","-mod=readonly",tags,
+        "-f",'{{.Name}} {{join .GoFiles " "}} {{join .CgoFiles " "}}',
+        "./internal/livegrant","./pilot/live/mac"],cwd=ROOT,text=True)
+    files=set(listing.split())
+    if (not {"keychain_darwin.go","queue_darwin.go","outbox_darwin.go"}<=files or
+            files.intersection({"access_local_darwin.go","file.go","loop.go","hook_lab_darwin.go"})):
+        raise RuntimeError("The Mac queue build requires the native Keychain store")
+
 def build(tmp,out,python_src):
     assert 'const Prefix = "cc-live-4:"' in (LIVE/"wire/wire.go").read_text()
     app=tmp/"CodeTinue.app"
@@ -24,7 +34,7 @@ def build(tmp,out,python_src):
         Label="local.codetinue.live.login",BundleProgram="Contents/MacOS/CodeTinue",
         ProgramArguments=["CodeTinue","--background"],RunAtLoad=True)))
     shutil.copyfile(ROOT/"LICENSE",resources/"LICENSE")
-    for name in ("library.py","bridge.py","service.py","live_client.py"):
+    for name in ("library.py","bridge.py","service.py","service_base.py","next_turn.py","live_client.py"):
         shutil.copyfile(HERE/name,resources/name)
     sys.path.insert(0,str(HERE))
     from embed import embed
@@ -36,21 +46,27 @@ def build(tmp,out,python_src):
     for icon in ("bee.png","bee-white.png","CodeTinue.icns"):
         shutil.copyfile(brand/icon,resources/icon)
     ident="local.codetinue.live"
+    # Legacy installers check CodeTinueVersion for downgrade protection.
+    # Keep it monotonic across the public version reset to 0.1.0.
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="9",CodeTinueVersion="0.3.0",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="11",CodeTinueVersion="11",
         CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
-        CFBundleShortVersionString="0.3.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
+        CFBundleShortVersionString="0.1.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"
     flags=["xcrun","swiftc","-Osize","-module-cache-path",tmp/"modules","-target","arm64-apple-macosx26.0"]
     run(*flags,"-parse-as-library",swift,"-o",main)
     run(*flags,LIVE/"Media.swift","-o",helpers/"Media")
     run(*flags,"-parse-as-library",LIVE/"MediaSource.swift",LIVE/"Clip.swift","-o",helpers/"Clip")
     tags=subprocess.check_output([sys.executable,DESK/"scripts/tags.py"],cwd=ROOT,text=True).strip()
+    tags+=",queuev5"
+    check_keychain_target(tags)
     host=helpers/"device-host"
     run("go","build","-mod=readonly","-buildvcs=false","-trimpath",tags,"-ldflags=-s -w","-o",host,"./pilot/live/mac")
     with (resources/"THIRD-PARTY-NOTICES.txt").open("w") as notices:
         run(sys.executable,DESK/"scripts/notices.py",host,"--target","./pilot/live/mac","--inventory",tmp/"inventory.json",stdout=notices,env=dict(os.environ,GOFLAGS=tags))
+    for path in (app,*app.rglob("*")):
+        path.chmod(0o755 if path.is_dir() or path.parent in (helpers,main.parent) else 0o644)
     for path in (*helpers.iterdir(),app):
         run("codesign","-f","--sign","-","--options","runtime",path)
     run("codesign","--verify","--deep","--strict",app)

@@ -1,0 +1,324 @@
+//go:build localtest || (queuev5 && cgo)
+
+package main
+
+import (
+	g "continue.local/readout/internal/guidance"
+	"continue.local/readout/internal/pair"
+	w "continue.local/readout/pilot/live/wire"
+	"time"
+)
+
+// One owner per durable Gate. Mutations and timer callbacks run under Gate.mu.
+// The queuev5 target registers a durable checkpoint implementation.
+var writeOutbox func(*Gate, *nextTurns) error
+var wipeOutbox func(*Gate)
+
+type nextTurns struct {
+	frozen   bool
+	dirty    bool
+	entries  map[string]*queuedTurn
+	receipts map[string]string
+	timer    *time.Timer
+	started  string
+	until    int64
+}
+type queuedTurn struct {
+	public     w.Queue
+	photo      []byte
+	binding    string
+	generation uint64
+	deadline   time.Time
+	access     int
+	live       bool
+}
+
+func init() {
+	newNextTurn = func() nextTurnOwner {
+		return &nextTurns{entries: make(map[string]*queuedTurn), receipts: make(map[string]string)}
+	}
+}
+func (q *nextTurns) checkpoint(s *Gate) bool {
+	if writeOutbox == nil || !q.dirty {
+		return !q.frozen
+	}
+	if q.frozen || writeOutbox(s, q) != nil {
+		q.frozen = true
+		for _, t := range q.entries {
+			q.suspend(t)
+		}
+		if wipeOutbox != nil {
+			wipeOutbox(s)
+		}
+		return false
+	}
+	q.dirty = false
+	return true
+}
+func (q *nextTurns) receipt(id string) string { return q.receipts[id] }
+func (t *queuedTurn) rotate(state string) {
+	t.public.State = state
+	t.public.Revision = pair.Random(16)
+	t.public.ActionRef = pair.Random(16)
+}
+func (t *queuedTurn) erase() {
+	clear(t.photo)
+	t.photo = nil
+	t.public.Text = ""
+	t.public.HasPhoto = false
+}
+func (q *nextTurns) suspend(t *queuedTurn) {
+	if t.public.State == "queued" {
+		q.dirty = true
+		q.receipts[t.public.CommandID] = "paused"
+		t.erase()
+		t.rotate("paused")
+	}
+}
+func (q *nextTurns) pause(s *Gate, revoke bool) {
+	// Only a confirmed native handoff may still have an unconsumed submission.
+	if q.started != "" && q.receipts[q.started] == "queued" {
+		state := s.call(event{Background: true, Op: "queueAbort", ID: q.started}).Status
+		if state != "paused" {
+			state = "unverified"
+		}
+		q.dirty = true
+		q.receipts[q.started] = state
+		q.started = ""
+	}
+	for key, t := range q.entries {
+		if revoke {
+			t.erase()
+			delete(q.entries, key)
+		} else {
+			q.suspend(t)
+		}
+	}
+	if revoke {
+		if q.timer != nil {
+			q.timer.Stop()
+			q.timer = nil
+		}
+		clear(q.receipts)
+		q.started = ""
+		if wipeOutbox != nil {
+			wipeOutbox(s)
+		}
+	} else {
+		q.checkpoint(s)
+	}
+}
+func queueAllowed(s *Gate) bool {
+	return !s.stopped && s.durable != nil && s.durable.active.Load() &&
+		s.rights()&(accessView|accessContinue) == accessView|accessContinue && time.Now().Before(s.until)
+}
+func (t *queuedTurn) matches(s *Gate) bool {
+	return t.binding == s.grantID && t.generation == s.generation()
+}
+
+func (q *nextTurns) project(s *Gate, r ownerReply) {
+	v := r.View
+	for _, t := range q.entries {
+		t.live = false
+	}
+	if q.frozen || !queueAllowed(s) || r.Status != "ok" || v == nil || v.Mode == "partial" || v.Mode == "readFailed" || v.Until <= time.Now().UnixMilli() {
+		q.pause(s, false)
+		return
+	}
+	q.until = v.Until
+	if v.Phase == "approval" {
+		return
+	}
+	rows := map[string]*w.Row{}
+	for i := range v.Rows {
+		row := &v.Rows[i]
+		if row.Job {
+			rows[row.Revision] = row
+		}
+	}
+	if v.Current != nil && v.Current.Job {
+		rows[v.Current.Revision] = v.Current
+	}
+	for _, c := range r.Candidates {
+		row := rows[c.Revision]
+		if row == nil || c.Done || len(c.Identity) != 64 || row.Blocked != "" {
+			continue
+		}
+		t := q.entries[c.Identity]
+		if t == nil {
+			if len(q.entries) >= 32 {
+				continue
+			}
+			t = &queuedTurn{binding: s.grantID, generation: s.generation()}
+			t.public.ThreadRef = pair.Random(16)
+			t.public.TurnRef = pair.Random(16)
+			t.rotate("empty")
+			q.entries[c.Identity] = t
+		}
+		if !t.matches(s) {
+			continue
+		}
+		t.live = true
+		copy := t.public
+		row.Queue = &copy
+	}
+	for k, t := range q.entries {
+		if !t.live && t.public.State != "queued" {
+			t.erase()
+			delete(q.entries, k)
+		}
+	}
+}
+func (q *nextTurns) find(a g.Action) *queuedTurn {
+	for _, t := range q.entries {
+		if t.live && t.public.Revision == a.Revision {
+			return t
+		}
+	}
+	return nil
+}
+func (q *nextTurns) target(s *Gate, a g.Action) *w.View {
+	t := q.find(a)
+	if q.frozen || t == nil || !t.matches(s) || !queueAllowed(s) || q.receipts[a.CommandID] != "" || (len(q.receipts) >= 4096 && a.Kind != g.Cancel) {
+		return nil
+	}
+	p := t.public
+	if !(a.Kind == g.Queue && p.State == "empty" || a.Kind == g.Replace && p.State == "queued" || a.Kind == g.Cancel && (p.State == "paused" || p.State == "queued")) {
+		return nil
+	}
+	return &w.View{Target: g.Target{BindingID: t.binding, Generation: t.generation, ThreadRef: p.ThreadRef, TurnRef: p.TurnRef, Revision: p.Revision}, ActionRef: p.ActionRef, Phase: "next-turn", Until: q.until}
+}
+func (q *nextTurns) apply(s *Gate, a g.Action, photo []byte) string {
+	if q.target(s, a) == nil || time.Now().UnixMilli() >= q.until {
+		return "expired"
+	}
+	t := q.find(a)
+	q.dirty = true
+	if a.Kind == g.Cancel {
+		q.receipts[t.public.CommandID] = "cancelled"
+		q.receipts[a.CommandID] = "cancelled"
+		t.erase()
+		t.public.CommandID = ""
+		t.rotate("empty")
+		if !q.checkpoint(s) {
+			return "unverified"
+		}
+		return "cancelled"
+	}
+	if a.Kind == g.Replace {
+		q.receipts[t.public.CommandID] = "replaced"
+	}
+	t.erase()
+	t.public.Text = a.Text
+	t.photo = append([]byte(nil), photo...)
+	t.public.HasPhoto = len(photo) > 0
+	t.public.CommandID = a.CommandID
+	t.deadline = s.until
+	t.access = s.rights() // Later permission grants cannot elevate an existing item.
+	t.rotate("queued")
+	q.receipts[a.CommandID] = "queued"
+	if !q.checkpoint(s) {
+		return "unverified"
+	}
+	q.arm(s)
+	return "queued"
+}
+func (q *nextTurns) arm(s *Gate) {
+	if q.timer != nil {
+		return
+	}
+	q.timer = time.AfterFunc(time.Second, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		q.timer = nil
+		if s.stopped {
+			q.pause(s, true)
+			return
+		}
+		if q.poll(s) {
+			q.arm(s)
+		}
+	})
+}
+func (q *nextTurns) poll(s *Gate) bool {
+	if q.frozen || !queueAllowed(s) {
+		q.pause(s, false)
+		return false
+	}
+	// A read also pumps the existing App Server client when the phone is offline.
+	r := s.call(event{Background: true, Op: "read", QueueScan: true})
+	if q.started != "" {
+		state := s.call(event{Background: true, Op: "receipt", ID: q.started}).Status
+		if state == "queued" || state == "started" {
+			q.receipts[q.started] = state
+		} else {
+			if state != "completed" && state != "failed" && state != "paused" {
+				state = "unverified"
+			}
+			q.dirty = true
+			q.receipts[q.started] = state
+			q.started = ""
+		}
+	}
+	v := r.View
+	if r.Status != "ok" || v == nil || v.Mode == "partial" || v.Mode == "readFailed" || v.Until <= time.Now().UnixMilli() {
+		q.pause(s, false)
+		return q.started != ""
+	}
+	pending := false
+	for k, t := range q.entries {
+		if t.public.State != "queued" {
+			continue
+		}
+		var match queueTarget
+		count := 0
+		for _, c := range r.Candidates {
+			if c.Identity == k {
+				match = c
+				count++
+			}
+		}
+		if count != 1 || !t.matches(s) || t.access&^s.rights() != 0 || !time.Now().Before(t.deadline) {
+			q.suspend(t)
+			if count != 1 {
+				t.erase()
+				delete(q.entries, k)
+			}
+			continue
+		}
+		if !match.Done {
+			pending = true
+			continue
+		}
+		if v.Phase != "feed" || q.started != "" {
+			q.suspend(t)
+			continue
+		}
+		id := t.public.CommandID
+		// Consume before IPC. A failed or ambiguous submit can never be replayed.
+		delete(q.entries, k)
+		q.receipts[id] = "unverified"
+		// Persist the no-replay fence before entering the bridge, including for
+		// commands whose outcome might be lost on the next instruction.
+		q.dirty = true
+		if !q.checkpoint(s) {
+			t.erase()
+			return false
+		}
+		ev := event{Background: true, Op: "submit", Kind: g.Text, ID: id, Revision: match.Revision, QueueKey: k, QueueAccess: t.access,
+			Text: t.public.Text, Photo: t.photo, Expires: min(t.deadline.UnixMilli(), v.Until, time.Now().Add(20*time.Second).UnixMilli())}
+		result := s.call(ev).Status
+		t.erase()
+		q.dirty = true
+		switch result {
+		case "started", "queued":
+			q.started = id
+			q.receipts[id] = result
+		case "failed", "completed":
+			q.receipts[id] = result
+		case "expired", "paused":
+			q.receipts[id] = "paused"
+		}
+	}
+	return q.checkpoint(s) && (pending || q.started != "")
+}

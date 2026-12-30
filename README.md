@@ -53,13 +53,13 @@ Mac 启动时跟随系统偏好语言，Linux 跟随当前终端。中文环境�
 
 ### Mac
 
-1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.9/CodeTinue-0.3.0-9-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
+1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.1.0/CodeTinue-0.1.0-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
 2. 用 iPhone 扫码，核对两端确认码并点「允许连接」。默认长期配对，登录后自动恢复。临时使用可按住 Option 点「安装」。
 3. 点菜单栏蜜蜂，在「授权选项」管理权限，在「已授权设备」撤销。共享范围覆盖当前用户各项目中受支持的会话。
 
 ### Linux
 
-1. 通过 SSH 以已登录 Codex CLI 的普通用户连接服务器。[下载、校验并解压](docs/linux.md#zh)，在解压目录运行以下命令，换成你的项目路径。
+1. 通过 SSH 以已登录 Codex CLI 的普通用户连接服务器。[从源码构建、校验并解压](docs/linux.md#zh)，在解压目录运行以下命令，换成你的项目路径。
 
    ```sh
    ./codetinue pair --project "$HOME/my-project"
@@ -69,7 +69,7 @@ Mac 启动时跟随系统偏好语言，Linux 跟随当前终端。中文环境�
 
 仅共享指定项目，默认只读。要发消息，加 `--allow-send`，仅限可信且没有其他客户端同时写入的项目。
 
-**如何使用**　打开任务看进度或追问。Mac 可单独授权向能直连的进行中会话追加需求，默认关闭。无法直连时请等本轮结束。二维码有效期 2 分钟，Mac 临时连接和 Linux 预发布版最长连接 30 分钟。
+**如何使用**　打开任务看进度或追问。长期配对的 Mac 支持在兼容的 iPhone 上排队发送文字或图片。看到 Mac 确认入队后，手机可离线。本轮正常结束后，Mac 会在原会话尝试发送一次。需要立即插入时，须能直连原会话并另行授权。二维码有效期 2 分钟，Mac 临时连接和 Linux最长连接 30 分钟。
 
 **隐私与连接**　电脑需能使用 Codex，首次连接需能访问中继。中继可见 IP、时间和流量大小。切网超时可点「重试」。撤销不会删除手机已保存的副本。[隐私](PRIVACY.md) · [安全](SECURITY.md)
 
@@ -115,13 +115,13 @@ Mac uses your preferred language at launch. Linux follows the current terminal l
 
 ### Mac
 
-1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.9/CodeTinue-0.3.0-9-macos-arm64-notarized.zip), unzip it, open it and click **Install**.
+1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.1.0/CodeTinue-0.1.0-macos-arm64-notarized.zip), unzip it, open it and click **Install**.
 2. Scan with your iPhone and compare both codes. Click **Allow connection** to stay paired across logins. Option-click **Install** for a temporary connection.
 3. Click the menu bar bee to change **Permissions** or revoke access under **Authorized devices**. Sharing covers eligible sessions across your projects.
 
 ### Linux
 
-1. SSH in as a non-root user signed in to Codex CLI. [Download, verify and extract](docs/linux.md#en), then run this in the extracted directory with your project path.
+1. SSH in as a non-root user signed in to Codex CLI. [Build from source, verify and extract](docs/linux.md#en), then run this in the extracted directory with your project path.
 
    ```sh
    ./codetinue pair --project "$HOME/my-project"
@@ -131,13 +131,13 @@ Mac uses your preferred language at launch. Linux follows the current terminal l
 
 Only the selected project is shared, read-only by default. Add `--allow-send` only for a trusted project with no other writers.
 
-**Using CodeTinue** · Check progress and reply in eligible threads. On Mac, follow-ups to active desktop turns require a direct connection and explicit permission, off by default. Otherwise wait for the turn to finish. QR codes expire after 2 minutes. Temporary Mac connections and the Linux prerelease last up to 30 minutes.
+**Using CodeTinue** · Check progress and reply in eligible threads. With persistent Mac pairing and a compatible iPhone, queue text or an image. Once the Mac confirms the queue, your phone can go offline. The Mac tries once in the same thread after the turn finishes normally. Immediate follow-ups require a direct connection and separate permission. QR codes expire after 2 minutes. Temporary Mac connections and Linux sessions last up to 30 minutes.
 
 **Privacy and connectivity** · Pairing requires a reachable relay. Relays can see IP addresses, timing and traffic volume. Tap **Retry** after a network timeout. Revoking access won’t erase saved copies on your phone. [Privacy](PRIVACY.md) · [Security](SECURITY.md)
 
 ---
 
-[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.9) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.9/CodeTinue-0.3.0-9-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.4)
+[Mac 0.1.0](https://github.com/0xfei/CodexContinue/releases/tag/v0.1.0) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.1.0/CodeTinue-0.1.0-macos-arm64-notarized.zip.sha256) · [Linux 源码构建 / Build Linux](BUILD.md)
 
 [工作原理 / Architecture](docs/architecture.md) · [自行构建 / Build](BUILD.md) · [参与贡献 / Contributing](CONTRIBUTING.md)
 

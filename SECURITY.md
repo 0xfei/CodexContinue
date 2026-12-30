@@ -1,10 +1,10 @@
 # 安全与问题报告
 
-Linux 预发布包提供 SHA-256 校验文件。仅用可信终端、普通用户和已配置的 Codex CLI。不要录制二维码、转发服务端口或开放 App Server。手机丢失时按 Ctrl+C 或执行 `./codetinue revoke`。仅在没有其他写入者的项目使用 `--allow-send`。详见 [Linux 指南](docs/linux.md)。
+Linux 构建脚本生成 SHA-256 校验文件。仅用可信终端、普通用户和已配置的 Codex CLI。不要录制二维码、转发服务端口或开放 App Server。手机丢失时按 Ctrl+C 或执行 `./codetinue revoke`。仅在没有其他写入者的项目使用 `--allow-send`。详见 [Linux 指南](docs/linux.md)。
 
 Verify Linux checksums before extraction. Use a private terminal and a non-root account. Do not expose the App Server or record the QR. Press Ctrl+C or run `./codetinue revoke` if the phone is lost. Only enable sending when no other client is writing to the workspace.
 
-Mac 0.3.0 的官方预发布 ZIP 使用 Developer ID 签名，并已通过 Apple 公证。请从 Releases 下载并比对随附 SHA-256。自行构建时，临时签名不能验证发布者，系统拦截时请停止打开。不要移除下载隔离标记、关闭系统安全设置或导入来源不明的证书。
+Mac 0.1.0 的官方 ZIP 使用 Developer ID 签名，并已通过 Apple 公证。请从 Releases 下载并比对随附 SHA-256。自行构建时，临时签名不能验证发布者，系统拦截时请停止打开。不要移除下载隔离标记、关闭系统安全设置或导入来源不明的证书。
 
 只接受自己发起的配对。两端核对码不同、出现陌生设备或核对码已过期时，请拒绝并退出。二维码、配对记录和控制文件仅限本人使用。丢失设备时先在 Mac 通过菜单栏蜜蜂打开 CodeTinue，在「已授权设备」撤销授权，或在「安装管理」卸载，再清理手机上的记录。参阅[数据与权限](PRIVACY.md)。
 

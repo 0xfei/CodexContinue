@@ -150,6 +150,8 @@ class Bridge:
         return self.record(ev["ID"],"accepted")
 
     def start(self,ev,ref):
+        queued=bool(ev.get("QueueKey"))
+        attempted=False
         self.parent=ev['ID']
         info,_=self.lib.items[ref]
         tid,path,cwd,last,phase=info
@@ -157,6 +159,9 @@ class Bridge:
         if tid in EXCLUDE or private_project(cwd) or not last:return self.fail("此会话不可操作")
         try:
             c=self.client=self.connect(cwd)
+            if queued and self.queue_busy(c,tid):
+                self.stop()
+                return self.record(ev["ID"],"paused")
             loaded=c.call("thread/resume",threadId=tid,excludeTurns=True,sandbox="read-only",approvalPolicy="on-request")
             t=loaded["thread"]
             if (t["id"]!=tid or t["status"]["type"]!="idle" or Path(loaded["cwd"]).resolve()!=cwd or
@@ -169,6 +174,15 @@ class Bridge:
                 return self.fail("已有更新，未发送")
             if path and tail(path)[0][0].get('turn_id')!=last:return self.fail("原会话已变化，未发送")
             if millis()>=min(ev['Expires'],self.end):return self.fail("指令已过期，未发送")
+            if queued:
+                # Re-check the original source immediately before the one submit.
+                latest=tail(path)[0]
+                if (not latest or latest[0].get("type")!="task_complete" or
+                        latest[0].get("turn_id")!=last or
+                        Path(t.get("path") or "").resolve()!=path or
+                        millis()>=min(ev['Expires'],self.end)):
+                    return self.fail("原会话已变化，未发送")
+            attempted=True
             if ev.get("Photo"):
                 self.turn=c.call("turn/start",threadId=tid,input=self.inputs(ev))["turn"]["id"]
             else:self.turn=c.start(tid,ev["Text"])
@@ -176,7 +190,14 @@ class Bridge:
             self.change("原会话已开始")
             print("官方接口已返回同一会话的新轮次。",flush=True)
             return self.record(ev['ID'],"started")
-        except (RuntimeError,OSError,TimeoutError,ValueError,KeyError) as err:
+        except (RuntimeError,OSError,TimeoutError,ValueError,KeyError,IndexError,TypeError) as err:
+            if queued:
+                self.stop()
+                if (not attempted and isinstance(err,RuntimeError) and err.args
+                        and err.args[0]=="thread/resume" and "active writer" in str(err)):
+                    return self.queue_handoff(ev,info)
+                self.change("未能确认提交，未自动重试" if attempted else "无法续接原会话，排队已暂停")
+                return self.record(ev["ID"],"unverified" if attempted else "paused")
             if "active writer" in str(err):
                 self.blocked[ref]="桌面仍在使用此会话，仅可查看"
                 return self.fail("桌面仍持有会话，未发送")
@@ -202,6 +223,7 @@ class Bridge:
         if millis()>=min(self.end,ev["Expires"]):return "expired"
         self.lib.refresh(True)
         v=self.sync()
+        if ev.get("QueueKey") and not self.queue_ready(ev,v):return "expired"
         if ev["Kind"]=="steer":return self.steer(ev,v)
         if ev['Kind'] in ('allow','decline'):
             if not self.waiting or ref!=v['revision'] or ev['Text']!=v['Detail']:return "expired"

@@ -24,13 +24,18 @@ import (
 	"tailscale.com/types/key"
 )
 
+// Optional, local checkpoint key. Created only when a queue is persisted.
+var loadOutbox func(*Gate)
+var forgetOutbox func(*store.Store)
+
 type identity struct {
-	Access *int `json:",omitempty"`
-	Grant  w.Grant
-	Scope  store.Scope
-	Host   key.NodePrivate
-	Phone  key.NodePublic
-	Public []byte
+	Access      *int `json:",omitempty"`
+	Grant       w.Grant
+	Scope       store.Scope
+	Host        key.NodePrivate
+	Phone       key.NodePublic
+	Public      []byte
+	QueueSecret []byte `json:",omitempty"`
 }
 type durable struct {
 	label    string
@@ -117,6 +122,10 @@ func (s *Gate) authorize(k key.NodePublic, q w.Request) (w.Response, bool) {
 }
 func (s *Gate) resetSession() {
 	s.slot = desktopSlot{}
+	s.queues = false
+	if s.stopped && s.next != nil {
+		s.next.pause(s, true)
+	}
 	s.durable.session = ""
 	s.durable.refreshed = false
 	s.inputs = false
@@ -226,8 +235,18 @@ func restore(db *store.Store, scope store.Scope, call func(event) ownerReply) er
 	if compact(srv, r) != d.Grant.Address {
 		return store.ErrStore
 	}
-	if call(event{Op: "restored", Value: d.label}).Status != "ok" {
+	if loadOutbox != nil {
+		loadOutbox(s)
+	}
+	expires := int64(0)
+	if !s.until.IsZero() {
+		expires = s.until.UnixMilli()
+	}
+	if call(event{Op: "restored", Value: d.label, Expires: expires}).Status != "ok" {
 		return store.ErrStore
+	}
+	if resumed, ok := s.next.(interface{ resume(*Gate) }); ok {
+		resumed.resume(s)
 	}
 	s.wait(srv)
 	return nil
@@ -250,6 +269,9 @@ func runHost(args []string) error {
 		defer db.Close()
 		switch mode {
 		case "--forget":
+			if forgetOutbox != nil {
+				forgetOutbox(db)
+			}
 			return db.Revoke()
 		case "--status":
 			r, err := db.Info()

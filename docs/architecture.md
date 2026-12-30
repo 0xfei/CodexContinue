@@ -16,7 +16,7 @@ Linux queries Codex App Server over private stdio. The controller fetches tasks 
 
 ## Mac
 
-Mac 0.3.0（构建 9）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.1.0（构建 11）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
@@ -35,6 +35,12 @@ Mac 0.3.0（构建 9）使用 `cc-live-4`。安装包包含 Swift 界面、内�
 [原生直连](../pilot/live/mac/desktop_darwin.go)只尝试当前用户已有的本机服务。提交前复核原进程、线程、工作目录、权限配置、轮次和设备签名。无法确认、原服务独占或权限不受支持时保持锁定。只发送一次带有 `expectedTurnId` 的 `turn/steer`。不接管会话，不排入下一轮。回执 `accepted` 仅表示原宿主已接收。
 
 The Mac stores the grant in Keychain and verifies device proof on reconnect. Direct follow-ups require separate permission and an accessible original App Server. The host rechecks the active turn and submits once. An accepted receipt confirms delivery only. No hooks or MCP plugin are installed.
+
+### 排队到下一轮 / Queue for the next turn
+
+长期配对的手机协商 `queue-1`，签名后可排队、替换或取消。[本机队列](../pilot/live/mac/queue_darwin.go)在[加密保存](../pilot/live/mac/outbox_darwin.go)后才确认。当前轮正常完成后，Mac 在原操作期限内复核绑定、权限和轮次，再尝试一次。已交接但结果不明时不会重发。原宿主仍占用线程时，[原生队列](../pilot/live/desktop/next_turn.py)需要开发会话授权，自动审核还需单独许可。最后检查与提交之间可能有其他写入，请避免同时在桌面提交。
+
+Queueing is explicit. The Mac checks the signed action, stores it locally and waits for normal completion. It rechecks the thread and permissions before handoff within the original time limit. An active desktop owner requires development access and, when applicable, consent to reuse automatic review. A desktop submission can still race the final check. An uncertain handoff is never retried automatically.
 
 ## Mac 索引故障与恢复 / Mac index recovery
 

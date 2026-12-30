@@ -20,6 +20,9 @@ const (
 	Continue Kind = "continue"
 	Text     Kind = "text"
 	Steer    Kind = "steer"
+	Queue    Kind = "queue"
+	Replace  Kind = "replace"
+	Cancel   Kind = "cancel"
 	Allow    Kind = "allow"
 	Decline  Kind = "decline"
 )
@@ -65,6 +68,7 @@ type Current struct {
 	// The owner only sets these for fully representable requests. Never
 	// turn "cancel", session grants or policy amendments into these choices.
 	CanAllow, CanDecline bool
+	QueueAction          Kind // Exact operation permitted by the private queue owner.
 	OperationKey         *ecdsa.PublicKey
 }
 
@@ -118,7 +122,7 @@ func Check(now time.Time, c Current, o Offer, a Action, sig []byte) error {
 		}
 	}
 	if a.ImageSHA256 != "" && (!c.SendImage || len(a.ImageSHA256) != 64 ||
-		(a.Kind != Text && a.Kind != Steer)) {
+		(a.Kind != Text && a.Kind != Steer && a.Kind != Queue && a.Kind != Replace)) {
 		return ErrDenied
 	}
 	content := a.Text
@@ -126,6 +130,17 @@ func Check(now time.Time, c Current, o Offer, a Action, sig []byte) error {
 		content = "image:" + a.ImageSHA256
 	}
 	switch a.Kind {
+	case Queue, Replace, Cancel:
+		if c.QueueAction != a.Kind || !c.ReadResult || !c.SendText || c.Idle || c.PendingRef != "" || o.RequestRef != "" {
+			return ErrDenied
+		}
+		if a.Kind == Cancel {
+			if a.Text != "" || a.ImageSHA256 != "" || o.Preview != "cancel" {
+				return ErrDenied
+			}
+		} else if content != o.Preview {
+			return ErrDenied
+		}
 	case Steer:
 		if !c.CanSteer || c.Idle || c.PendingRef != "" || o.RequestRef != "" || content != o.Preview {
 			return ErrDenied

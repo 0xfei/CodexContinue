@@ -1,212 +1,100 @@
-"""One cc-live-4 session. Only the native app can answer pairing via a private pipe."""
+"""Queue-enabled Mac service for the native and isolated Gate. No user data or extra service."""
 import contextlib
-import json
 import os
-from pathlib import Path
-import queue
-import sqlite3
-import subprocess
 import sys
-import threading
-import time
-
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import library
-from bridge import Bridge
+import next_turn
+import service_base as base
 
-def desktop_profile(path,cwd,turn):
-    # Only known Codex profiles. No unbounded writes, additional writable roots,
-    # network access, or nonstandard approval policies.
-    ctx,_=next(library.events(path,2<<20,contexts=True),({},None))
-    reviewer=ctx.get("approvals_reviewer")
-    if (ctx.get("turn_id")!=turn or ctx.get("cwd")!=str(cwd)
-            or ctx.get("approval_policy")!="on-request" or reviewer not in ("user","auto_review")):return
-    entries=[dict(path=dict(type="special",value=dict(kind="root")),access="read")]
-    sandbox=ctx.get("sandbox_policy")
-    if sandbox==dict(type="workspace-write",network_access=False,
-                     exclude_tmpdir_env_var=False,exclude_slash_tmp=False):
-        entries.append(dict(path=dict(type="path",path=str(cwd)),access="write"))
-        entries.extend(dict(path=dict(type="special",value=dict(kind=k)),access="write")
-                       for k in ("slash_tmp","tmpdir"))
-        entries.extend(dict(path=dict(type="path",path=str(cwd/k)),access="read",missing_path_behavior="skip")
-                       for k in (".git",".agents",".codex",".aws"))
-    elif sandbox!={"type":"read-only"}:return
-    profile=dict(type="managed",network="restricted",file_system=dict(type="restricted",entries=entries))
-    # turn/start may repeat the same read-only .codex entry.
-    if sandbox["type"]=="workspace-write" and ctx.get("permission_profile")!=profile:
-        entries.append(entries[-2])
-    if ctx.get("permission_profile")==profile:
-        return dict(Sandbox=sandbox["type"],Reviewer=reviewer)
+class FencedClient:
+    """Revalidate both destinations after resume or queue inspection, right before write."""
+    def __init__(self,client,bridge):
+        self.client=client
+        self.bridge=bridge
 
-class DesktopBridge(Bridge):
-    """Keep physical identifiers on the authenticated host's private pipe."""
-    def live_targets(self, view, *, force=False):
-        if self.client or self.waiting or self.lib.partial or view["Phase"]!="feed":return []
+    def __getattr__(self,name):
+        return getattr(self.client,name)
 
-        targets=[]
-        cached={} if force else getattr(self,"_profiles",{})
-        self._profiles={}
-        for ref,info in list(self.lib.live_targets.items())[:8]:
-            tid,path,cwd,turn,_=info
-            if not isinstance(turn,str) or len(turn)!=36 or ref in self.blocked:continue
-            try:
-                version=library.file_version(path)
-                if not version or version!=self.lib.watched.get(path):continue
-                key=(path,version,cwd,turn)
-                allowed=cached[key] if key in cached else desktop_profile(path,cwd,turn)
-                self._profiles[key]=allowed
-                if not allowed:continue
-            except (OSError,ValueError,RecursionError):
-                continue
-            targets.append(dict(Revision=ref,Thread=tid,Turn=turn,Path=str(path),Cwd=str(cwd),**allowed))
-        return targets
+    def call(self,method,**params):
+        if method in ("thread/queue/add","turn/start") and self.bridge.guard:
+            self.bridge.before_send(self.client,method,params)
+        return self.client.call(method,**params)
 
-    def _event(self, ev):
-        op=ev["Op"]
-        if op=="reserveSteer":
-            if library.millis()>=min(self.end,ev["Expires"]):return dict(Status="expired")
-            self.lib.refresh(True)
-            if ev.get("Selected") not in self.live_targets(self.sync(),force=True):
-                return dict(Status="expired")
-            try:
-                self.db.execute("INSERT INTO claims VALUES(?,?,'unverified')",
-                                (ev["ID"],"desktop:"+ev["ActionRef"]))
-            except sqlite3.IntegrityError:return dict(Status="expired")
-            return dict(Status="reserved")
-        if op=="steerReceipt" and ev["Value"] in ("accepted","failed"):
-            changed=self.db.execute("UPDATE claims SET state=? WHERE id=? AND revision=? AND state='unverified'",
-                                    (ev["Value"],ev["ID"],"desktop:"+ev["ActionRef"]))
-            return dict(Status=ev["Value"] if changed.rowcount==1 else "unverified")
-        result=super()._event(ev)
-        if op=="read" and ev.get("Value")=="input-1" and result["Status"]=="ok":
-            result["Live"]=self.live_targets(result["View"])
-        return result
+    def start(self,tid,text):
+        if self.bridge.guard:
+            self.bridge.before_send(self.client,"turn/start",dict(threadId=tid))
+        return self.client.start(tid,text)
 
-class Session:
-    def __init__(self, bridge, output):
-        self.bridge = bridge
-        self.output = output
-        self.cancelled = threading.Event()
-        self.control = None
-        self.decisions = queue.Queue(maxsize=1)
-        self.stage = 'starting'
-        self.host = None
-        self.last_report = 0.0
-        self.mode = os.environ.get("CT_LIVE_MODE", "temporary")
-        if self.mode not in ("temporary", "remember", "resume"):
-            raise ValueError("invalid mode")
+class DesktopBridge(base.DesktopBridge):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.guard=None
+        self.sent=False
+        connect=self.connect
+        self.connect=lambda cwd:FencedClient(connect(cwd),self)
 
-    def notify(self, stage, value=""):
-        print(json.dumps(dict(stage=stage,value=value)),file=self.output,flush=True)
+    def before_send(self,client,method,params):
+        ev=self.guard
+        if self.sent or not ev:raise RuntimeError("duplicate")
+        self.sent=True
+        tid=params["threadId"]
+        item=self.lib.items.get(ev["Revision"])
+        if not item or item[0][0]!=tid:raise RuntimeError("thread changed")
+        _,path,cwd,turn,phase=item[0]
+        if phase!="task_complete" or item[1]!=turn:raise RuntimeError("turn changed")
+        old=library.file_version(path)
+        if not old or old!=self.lib.watched.get(path):raise RuntimeError("source changed")
+        if method=="thread/queue/add":
+            if params["clientUserMessageId"]!=ev["ID"] or params["input"]!=self.inputs(ev):
+                raise RuntimeError("content changed")
+            profile=next_turn.profile(path,cwd,tid,turn)
+            if not profile or ev.get("QueueAccess") not in (7,15) or (
+                    profile[0]=="auto_review" and ev["QueueAccess"]!=15):
+                raise RuntimeError("permission changed")
+        else:
+            # A direct resume must still own the same idle thread.
+            current=client.call("thread/read",threadId=tid,includeTurns=False)["thread"]
+            if (current["id"]!=tid or current["status"]["type"]!="idle"
+                    or Path(current["path"]).resolve()!=path or Path(current["cwd"]).resolve()!=cwd):
+                raise RuntimeError("thread busy")
+        if not next_turn.empty(client,tid):raise RuntimeError("queue busy")
+        self.lib.refresh(True)
+        if self.lib.index_failed or self.lib.partial or self.lib.items.get(ev["Revision"])!=item:
+            raise RuntimeError("index changed")
+        latest=library.tail(path)[0]
+        if (not latest or latest[0].get("type")!="task_complete" or latest[0].get("turn_id")!=turn
+                or library.file_version(path)!=old or library.millis()>=min(self.end,ev["Expires"])):
+            raise RuntimeError("expired or changed")
+        # The final check is local. Codex has no atomic expectedTurnId for queue/add.
+        self.passed=True
 
-    def close(self):
-        self.cancelled.set()
-        if self.host and self.host.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                self.host.terminate()
-        with contextlib.suppress(queue.Full):
-            self.decisions.put_nowait("cancel")
-
-    def input(self):
+    def _event(self,ev):
+        if ev["Op"]!="submit" or not ev.get("QueueKey"):return super()._event(ev)
+        self.guard=ev
+        self.sent=self.passed=False
         try:
-            while True:
-                data=b""
-                while len(data)<32:
-                    ch=os.read(0,1)
-                    if not ch:return
-                    if ch==b"\n":break
-                    data+=ch
-                else:break
-                action=data.strip()
-                if action==b"allow" and self.stage=="compare":
-                    self.decisions.put_nowait("allow")
-                elif (self.control is not None and self.stage in ("active","restored") and
-                      action.startswith(b"access ") and action[7:].isdigit() and len(action)<=9):
-                    os.write(self.control,action[7:]+b"\n")
-                else:break
+            result=super()._event(ev)
+            if self.sent and not self.passed:
+                # A guard stopped the only attempted write before IPC.
+                return dict(Status=self.record(ev["ID"],"paused"))
+            return result
         finally:
-            self.close()
+            self.guard=None
 
-    def event(self, event):
-        op=event["Op"]
-        if self.cancelled.is_set():return dict(Status="denied")
-        if op=="access" and self.mode!="temporary" and self.stage in ("active","restored"):
-            self.notify("access",event["Value"])
-            return dict(Status="ok")
-        if op=="restored" and self.mode=="resume" and self.stage=="starting":
-            self.stage="restored"
-            self.notify("restored",event["Value"])
-            return dict(Status="ok")
-        if op=="lease" and self.mode!="temporary" and self.stage in ("approved","restored","active"):
-            expires=event["Expires"]
-            if not 0 < expires-int(time.time()*1000) <= 1801000:
-                return dict(Status="denied")
-            self.bridge.end=expires
-            self.stage="active"
-            self.last_report=time.monotonic()
-            self.notify("remembered",event["Value"])
-            return dict(Status="ok")
-        if op=="qr" and self.mode!="resume" and self.stage=="starting" and event["Value"].startswith("cc-live-4:"):
-            self.stage="qr"
-            self.notify("qr",event["Value"])
-            return dict(Status="ok")
-        if op=="compare" and self.stage=="qr":
-            self.stage="compare"
-            self.notify("compare",event["Value"])
-            try:answer=self.decisions.get(timeout=118)
-            except queue.Empty:answer="cancel"
-            if answer=="allow" and not self.cancelled.is_set():
-                self.stage="approved"
-                return dict(Status="approved")
-        if self.stage!="active" and not (self.mode=="temporary" and self.stage=="approved"):return dict(Status="denied")
-        # Only authenticated host events reach this point. Coalesce file chunks.
-        if self.stage=="active" and time.monotonic()-self.last_report>=1:
-            self.last_report=time.monotonic()
-            self.notify("activity")
-        result=self.bridge.event(event)
-        if self.cancelled.is_set():return dict(Status="offline")
-        if op=="read" and self.stage=="approved" and result["Status"] in ("ok","readFailed"):
-            self.stage="active"
-            self.last_report=time.monotonic()
-            self.notify("active",str(self.bridge.end))
-        return result
-
-    def run(self, path):
-        args=[path] if self.mode=="temporary" else [path,"--"+self.mode]
-        with contextlib.ExitStack() as stack:
-            fds=()
-            env=os.environ.copy()
-            env.pop("CT_ACCESS_FD",None)
-            if self.mode!="temporary":
-                reader,self.control=os.pipe()
-                stack.callback(os.close,self.control)
-                stack.callback(os.close,reader)
-                env["CT_ACCESS_FD"]=str(reader)
-                fds=(reader,)
-            proc=stack.enter_context(subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
-                              env=env,pass_fds=fds,
-                              stderr=subprocess.DEVNULL,text=True,bufsize=1))
-            self.host=proc
-            threading.Thread(target=self.input,daemon=True).start()
-            try:
-                for line in proc.stdout:
-                    reply=self.event(json.loads(line))
-                    if self.cancelled.is_set():break
-                    print(json.dumps(reply),file=proc.stdin,flush=True)
-                if not self.cancelled.is_set():
-                    self.notify("ended" if self.stage=="active" else "failed")
-            finally:
-                self.close()
-                try:proc.wait(timeout=3)
-                except subprocess.TimeoutExpired:proc.kill()
+class Session(base.Session):
+    def event(self,event):
+        if event["Op"]=="restored" and event.get("Expires"):
+            self.bridge.end=event["Expires"]
+        if (self.mode=="resume" and self.stage=="restored" and event.get("Background")
+                and event["Op"] in ("read","receipt","submit","queueAbort") and not self.cancelled.is_set()):
+            return self.bridge.event(event)
+        return super().event(event)
 
 def main():
     os.umask(0o077)
-    # Keep diagnostics off the UI channel. Never log the QR, code or payload.
     output=sys.stdout
     with open(os.devnull,"w") as sink, contextlib.redirect_stdout(sink), library.scratch() as tmp:
         with contextlib.closing(DesktopBridge(tmp)) as bridge:
             Session(bridge,output).run(library.OUT/"device-host")
-
-if __name__=="__main__":main()

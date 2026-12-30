@@ -113,7 +113,18 @@ type Response struct {
 	Proof   *Challenge `json:",omitempty"`
 }
 
+// Queue contains opaque references only. Photos never travel back to the phone.
+type Queue struct {
+	ThreadRef              string `json:"threadRef"`
+	TurnRef                string `json:"turnRef"`
+	Revision               string `json:"revision"`
+	ActionRef              string `json:"actionRef"`
+	State, Text, CommandID string
+	HasPhoto               bool
+}
+
 type Row struct {
+	Queue   *Queue  `json:",omitempty"`
 	History string  `json:",omitempty"`
 	Updated int64   `json:",omitempty"`
 	Videos  []Video `json:",omitempty"`

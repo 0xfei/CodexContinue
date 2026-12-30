@@ -27,24 +27,43 @@ import (
 	"tailscale.com/types/logger"
 )
 
+// Only queue-enabled Mac builds register the next-turn owner.
+var newNextTurn func() nextTurnOwner
+
+type nextTurnOwner interface {
+	project(*Gate, ownerReply)
+	target(*Gate, g.Action) *w.View
+	apply(*Gate, g.Action, []byte) string
+	receipt(string) string
+	pause(*Gate, bool)
+}
+type queueTarget struct {
+	Revision, Identity string
+	Done               bool
+}
 type event struct {
-	Op        string
-	Value     string
-	ID        string
-	Revision  string
-	Kind      g.Kind
-	Text      string
-	Expires   int64
-	Photo     []byte         `json:",omitempty"`
-	ActionRef string         `json:",omitempty"`
-	Selected  *desktopTarget `json:",omitempty"`
+	Background  bool   `json:",omitempty"`
+	QueueScan   bool   `json:",omitempty"`
+	QueueAccess int    `json:",omitempty"`
+	QueueKey    string `json:",omitempty"`
+	Op          string
+	Value       string
+	ID          string
+	Revision    string
+	Kind        g.Kind
+	Text        string
+	Expires     int64
+	Photo       []byte         `json:",omitempty"`
+	ActionRef   string         `json:",omitempty"`
+	Selected    *desktopTarget `json:",omitempty"`
 }
 type ownerReply struct {
-	Body   string
-	Images map[string][]byte
-	Status string
-	View   *w.View
-	Live   []desktopTarget // Local IPC only. Never copy into a wire response.
+	Candidates []queueTarget
+	Body       string
+	Images     map[string][]byte
+	Status     string
+	View       *w.View
+	Live       []desktopTarget // Local IPC only. Never copy into a wire response.
 }
 type desktopTarget struct{ Revision, Thread, Turn, Path, Cwd, Reviewer, Sandbox string }
 type desktopSlot struct {
@@ -84,6 +103,8 @@ func (s *Gate) rights() int {
 }
 
 type Gate struct {
+	next        nextTurnOwner
+	queues      bool
 	accessEpoch string
 	slot        desktopSlot
 	enrollment  *enrollment
@@ -229,8 +250,18 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 		return status("denied")
 	}
 	inputCode := ""
-	if q.Op == "read" && q.ID == "feed:input" && attachDesktop != nil {
-		inputCode = "input-1"
+	if q.Op == "read" {
+		switch {
+		case q.ID == "feed:queue-1" && newNextTurn != nil && s.durable != nil:
+			if s.next == nil {
+				s.next = newNextTurn()
+			}
+			s.queues = true
+			inputCode = "queue-1"
+		case q.ID == "feed:input":
+			s.queues = false
+			inputCode = "input-1"
+		}
 	}
 	access := s.rights()
 	if access&accessView == 0 {
@@ -259,6 +290,11 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 		return w.Response{Status: r.Status, Images: r.Images}
 	}
 	if q.Op == "receipt" && q.ID != "" && len(q.ID) <= 64 {
+		if s.next != nil {
+			if st := s.next.receipt(q.ID); st != "" {
+				return status(st)
+			}
+		}
 		return status(s.call(event{Op: "receipt", ID: q.ID}).Status)
 	}
 	if q.Op != "read" && q.Op != "prepare" && q.Op != "commit" {
@@ -270,10 +306,18 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 	if attachDesktop != nil && (inputFeed || steering) {
 		read.Value = "input-1"
 	}
+	queueAction := q.Op != "read" && q.Command != nil && (q.Command.Kind == g.Queue || q.Command.Kind == g.Replace || q.Command.Kind == g.Cancel)
+	if queueAction && (!s.queues || !s.inputs || s.next == nil || access&accessContinue == 0) {
+		return status("denied")
+	}
+	read.QueueScan = s.queues && access&accessContinue != 0 && (inputFeed || queueAction)
 	reply := s.call(read)
 	v := reply.View
 	if reply.Status != "ok" || v == nil {
 		s.slot = desktopSlot{}
+	}
+	if read.QueueScan {
+		s.next.project(s, reply)
 	}
 	if reply.Status == "readFailed" {
 		s.pending = g.Action{}
@@ -313,7 +357,13 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 	}
 	if q.Op == "read" {
 		flags := s.accessEpoch
+		if v.Current != nil && v.Current.Queue != nil {
+			flags += ":" + v.Current.Queue.Revision
+		}
 		for _, row := range v.Rows {
+			if row.Queue != nil {
+				flags += ":" + row.Queue.Revision
+			}
 			if row.Job && row.Blocked != "" {
 				flags += ":" + row.Revision + ":" + row.Blocked
 			}
@@ -345,13 +395,21 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 		return status("denied")
 	}
 	a := *q.Command
+	if queueAction {
+		v = s.next.target(s, a)
+		if v == nil {
+			return status("expired")
+		}
+	} else if s.next != nil && s.next.receipt(a.CommandID) != "" {
+		return status("expired")
+	}
 	if access&accessContinue == 0 && a.Kind == g.Steer && desktop == nil {
 		return status("expired")
 	}
 	if access&accessContinue == 0 && a.Kind != g.Steer {
 		return status("denied")
 	}
-	if a.ImageSHA256 != "" && (!s.inputs || (a.Kind != g.Text && a.Kind != g.Steer) || len(a.ImageSHA256) != 64) {
+	if a.ImageSHA256 != "" && (!s.inputs || (a.Kind != g.Text && a.Kind != g.Steer && a.Kind != g.Queue && a.Kind != g.Replace) || len(a.ImageSHA256) != 64) {
 		return status("denied")
 	}
 	if a.Kind == g.Steer {
@@ -388,6 +446,17 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 	preview := ""
 	live.SendImage = s.inputs
 	switch v.Phase {
+	case "next-turn":
+		if !queueAction {
+			return status("denied")
+		}
+		live.QueueAction = a.Kind
+		live.ReadResult = true
+		live.SendText = true
+		preview = a.Text
+		if a.Kind == g.Cancel {
+			preview = "cancel"
+		}
 	case "steer":
 		live.CanSteer = true
 		preview = a.Text
@@ -447,6 +516,9 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 	exp := s.offer.Expires.UnixMilli()
 	s.offer = g.Offer{}
 	s.pending = g.Action{}
+	if queueAction {
+		return status(s.next.apply(s, a, q.Photo))
+	}
 	message := preview
 	if a.ImageSHA256 != "" {
 		message = a.Text

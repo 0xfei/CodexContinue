@@ -1,12 +1,12 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。Mac 第 9 构建用 `v0.3.0-mac.9`，Linux 第 4 构建用 `v0.3.0-linux.4`。两个平台分开发布。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 11 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Mac and Linux share a protocol but have independent release tags. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 11 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 
-[预编译包和使用说明 / Prebuilt binaries and setup](docs/linux.md)
+[使用说明 / Setup](docs/linux.md)
 
 开发者在仓库根目录使用 Go 1.27.5 和 Python 3.9+。首次构建需要下载 Go 模块。安装包包含两个静态 Linux 程序、说明和第三方声明，无需运行时 Python。用 `sh linux/build.sh amd64` 可只构建一种架构。
 
@@ -23,9 +23,9 @@ Outputs are in `dist/linux/`. Extract the Linux-only source ZIP into an empty di
 
 ---
 
-# 构建 CodeTinue 0.3.0 · Build the Mac app
+# 构建 CodeTinue 0.1.0 · Build the Mac app
 
-普通用户可直接使用 [Mac 预发布包](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.9)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
+普通用户可直接使用 [Mac 正式包](https://github.com/0xfei/CodexContinue/releases/tag/v0.1.0)。以下命令仅供开发者使用。Use an Apple silicon Mac with macOS 26+, Xcode, Go 1.27.5 and Python 3.9+. Start at the repository root. A clean temporary folder keeps this build separate from installed apps.
 
 ```sh
 set -eu
@@ -45,7 +45,7 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 
 索引测试仅在临时目录中运行，使用合成会话和应用内的解释器，覆盖缺失的 WAL 辅助文件、锁竞争、权限错误、坏记录、空列表和读取恢复。测试不需要配对。
 
-The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. For the gate and signature tests, run `go test -tags localtest ./pilot/live/mac ./internal/guidance ./internal/livegrant`. Never distribute a test build.
+The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. For the gate and signature tests, run `go test -race -tags localtest,queuev5 ./pilot/live/mac ./internal/guidance ./internal/livegrant`. Never distribute a test build.
 
 ## 界面语言验证 / Language checks
 

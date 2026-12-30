@@ -1,11 +1,6 @@
 # CodeTinue for Linux
 
-[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.4)
-
-| `uname -m` | 安装包 / Archive | 校验 / Checksum |
-| --- | --- | --- |
-| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-amd64.tar.gz.sha256) |
-| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.4/CodeTinue-0.3.0-linux.4-arm64.tar.gz.sha256) |
+[简体中文](#zh) · [English](#en) · [源码构建 / Build from source](../BUILD.md)
 
 <a id="zh"></a>
 ## 在服务器上连接 iPhone
@@ -14,9 +9,9 @@
 
 **升级到第 4 构建** 请在旧终端按 Ctrl+C 停止共享，用新目录解压整包。不要混用两个版本的程序。升级后请重新扫码核码。
 
-使用服务器上已登录 Codex CLI 的普通用户。另需支持 `cc-live-4` 的 CodeTinue iPhone App，需单独安装。无需 Mac、图形桌面、Go 或 Python。建议先用测试手机和不含敏感内容的项目，避免覆盖已有连接。
+使用服务器上已登录 Codex CLI 的普通用户。另需支持 `cc-live-4` 的 CodeTinue iPhone App，需单独安装。运行编译好的客户端无需 Mac、图形桌面、Go 或 Python。建议先用测试手机和不含敏感内容的项目，避免覆盖已有连接。
 
-在可信、未录屏的 SSH 终端里，将两个对应文件下载到同一私有目录。**校验失败请停止。** 以下命令从下载目录执行。将最后一行的项目路径换成实际工作目录。
+在可信、未录屏的 SSH 终端里，先按[构建说明](../BUILD.md)运行 `sh linux/build.sh`，再将 dist/linux 下对应架构的压缩包和校验文件放到服务器的同一私有目录。**校验失败请停止。** 以下命令从下载目录执行。将最后一行的项目路径换成实际工作目录。
 
 <a id="commands"></a>
 
@@ -53,7 +48,7 @@
 
 - `--allow-send` 允许手机给已完成的空闲会话发送文字。仅用于没有其他写入者的可信项目。请求可能消耗额度或触发已配置的工具。断线后请先检查原会话，不自动重发。
 - `--include-exec` 额外显示批处理结果。可与发送选项组合，批处理始终只读。
-- Linux 预发布版暂不支持媒体预览、远程审批、无人值守长效连接或远程 Shell。需要审批时共享会停止，请回服务器核对。
+- Linux 客户端暂不支持媒体预览、远程审批、无人值守长效连接或远程 Shell。需要审批时共享会停止，请回服务器核对。
 
 ### 查看进度和回复
 
@@ -72,9 +67,9 @@ The CLI checks `LC_ALL`, `LC_MESSAGES` and `LANG` in that order. The first nonem
 
 **Upgrading to build 4?** Stop sharing with Ctrl+C, unpack the entire new archive into a separate directory and pair again. Keep the client and its host on the same version.
 
-Use the non-root Linux account that normally runs your signed-in Codex CLI. You also need a separately installed CodeTinue iPhone app supporting `cc-live-4`. No Mac, graphical desktop, Go or Python is required. Start with a spare device and a non-sensitive workspace.
+Use the non-root Linux account that normally runs your signed-in Codex CLI. You also need a separately installed CodeTinue iPhone app supporting `cc-live-4`. The compiled client does not require a Mac, desktop, Go or Python at runtime. Start with a spare device and a non-sensitive workspace.
 
-1. Download the archive and checksum for your CPU from the table. In a private directory, run the [commands above](#commands) after replacing the project path. Stop if the checksum fails. Keep both executables together. The doctor command checks local components only.
+1. [Build from source](../BUILD.md) and transfer the archive and checksum for your CPU from dist/linux to the server. In a private directory, run the [commands above](#commands) after replacing the project path. Stop if the checksum fails. Keep both executables together. The doctor command checks local components only.
 2. Use a trusted UTF-8 terminal without recording. Enlarge it if needed. Scan the QR within two minutes, check the project and permissions, then compare the full codes. Type the last four characters only if both codes match. Otherwise press Ctrl+C.
 3. Keep the process in the foreground. By default the phone can read progress and the latest text results from up to 16 recent threads in the exact project directory over the past 24 hours. Other clients’ progress depends on saved records.
 4. To send follow-ups to eligible idle threads, start a new pairing with `--allow-send` only on a trusted workspace with no other writers. Messages may consume quota and invoke configured tools. Add `--include-exec` to show batch results, which always remain read-only. No remote approvals, media previews, unattended access or remote shell are provided.

@@ -6,7 +6,7 @@ The selected project name, thread names, status, timestamps, progress and latest
 
 ---
 
-# Mac 0.3.0 · 数据与权限 / Privacy
+# Mac 0.1.0 · 数据与权限 / Privacy
 
 **授权覆盖当前用户支持的项目，暂时不能选择单个项目。** 请只在可以接受该范围的账户下配对。即便移除代码块及部分路径，文字、图片和视频仍可能泄露代码、个人信息或凭据。
 
@@ -22,6 +22,12 @@ The selected project name, thread names, status, timestamps, progress and latest
 CodeTinue 没有自建账号或任务同步服务。公共目录或中继可见 IP 地址、时间和流量大小。Mac 的「卸载」阻止此版本的新操作，不会删除手机副本、取消已在执行的 Codex 工作或撤销独立旧版授权。异常退出可能留下临时文件。[实现入口](docs/architecture.md)
 
 Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. Viewing and continuing completed threads are enabled by default. Sending to active desktop threads and using their automatic review settings require separate consent. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
+
+### Mac 本地排队 / Mac queue
+
+主动排队后，Mac 将待发文字、图片和回执加密保存在当前用户的应用支持目录，密钥随长期授权保存在本机钥匙串。手机离线时仍可能自动提交。每个运行任务最多一项，交接前可编辑或取消。权限或会话变化可能暂停发送。取消或完成后只保留回执。撤销会清除本地队列，不能收回已交给 Codex 的内容。
+
+The Mac encrypts pending text, images and receipts locally. The key is stored with the persistent grant in the Mac Keychain. A queued message can be submitted while the phone is offline. You can edit or cancel one pending message per active task before handoff. Access or thread changes can pause delivery. Only receipts remain after cancellation or completion. Revocation clears the local queue but cannot undo a submission to Codex.
 
 ### Mac 索引读取 / Mac index access
 
