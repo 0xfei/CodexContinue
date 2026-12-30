@@ -1,6 +1,6 @@
 # CodeTinue
 
-[简体中文](#zh) · [English](#en) · [Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.1)
+[简体中文](#zh) · [English](#en) · [Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2)
 
 <a id="zh"></a>
 ## 在 iPhone 上继续 Mac 或 Linux 上的 Codex 会话
@@ -16,6 +16,8 @@
 ```sh
 ./codetinue pair --project "$HOME/my-project"
 ```
+
+第 2 构建可在授权有效期内从临时读取故障恢复。升级请先停止旧进程，将整包解压到新目录，再重新配对。
 
 扫码后核对完整确认码，在终端输入后四位。默认只读。仅在没有其他写入者的可信项目上加 `--allow-send` 开启文字指导。前台共享最长 30 分钟，按 Ctrl+C 停止。已在 x86-64 上模拟手机联调，ARM64 和真机跨网仍待实测。
 
@@ -55,6 +57,8 @@ Follow progress, read completed replies and send follow-ups to eligible threads.
 ### Linux server
 
 [Download the x86-64 or ARM64 archive and checksum, then pair over SSH](docs/linux.md#en). Use the non-root account that runs your signed-in Codex CLI. No Mac, desktop environment or developer tools are required.
+
+Build 2 recovers from temporary read failures during the same grant. To upgrade, stop the previous process, extract the entire archive into a new directory and pair again.
 
 Run `./codetinue pair --project "$HOME/my-project"` with your own workspace path. Scan the QR, compare the full codes and enter the last four characters in the terminal. Sharing is read-only by default. Use `--allow-send` only on trusted projects without other writers. Keep the terminal open for up to 30 minutes. Ctrl+C stops sharing. Tests used a simulated phone on x86-64. ARM64 runtime and real iPhone networking remain unverified.
 

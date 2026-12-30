@@ -66,6 +66,7 @@ type grant struct {
 	secret, dir          string
 	end                  time.Time
 	refs                 map[string]ref
+	readEpoch            uint64
 	receipts, consumed   map[string]string
 	pending, tid, turnID string
 	progress             []entry
@@ -143,7 +144,7 @@ func (a *grant) source(t thread) string {
 func (a *grant) latest(id string) (turn, error) {
 	var page struct{ Data []turn }
 	e := a.rpc.call("thread/turns/list", object{"threadId": id, "limit": 1, "sortDirection": "desc"}, &page)
-	if e == nil && len(page.Data) == 0 {
+	if e == nil && page.Data != nil && len(page.Data) == 0 {
 		return turn{}, nil
 	}
 	if e != nil || len(page.Data) != 1 || page.Data[0].ID == "" {
@@ -210,7 +211,7 @@ func (a *grant) project(t thread, last turn) (ref, bool) {
 		if r.Ended < time.Now().Add(-24*time.Hour).UnixMilli() {
 			return ref{}, false
 		}
-		r.Revision = a.key("result", r.TurnRef, text)
+		r.Revision = a.key("result", a.readEpoch, r.TurnRef, text)
 		r.ActionRef = a.key("action", r.Revision)
 		r.Summary = cut(text, 300)
 		r.Detail = cut(text[len(r.Summary):], 2600)
@@ -227,19 +228,48 @@ func (a *grant) project(t thread, last turn) (ref, bool) {
 	return ref{t.ID, last.ID, src, r, text, lines}, true
 }
 func (a *grant) snapshot() (*view, error) {
+	v, err := a.readFeed()
+	if err != nil {
+		// A later read of exactly the same content must still refresh the phone.
+		// Invalidate old result/action references. Receipts remain queryable.
+		if a.refs != nil {
+			a.readEpoch++
+		}
+		a.refs = nil
+	}
+	return v, err
+}
+
+func (a *grant) readFeed() (*view, error) {
 	a.rpc.drain()
 	kinds := []string{"cli", "vscode", "appServer"}
 	if a.Exec {
 		kinds = append(kinds, "exec")
 	}
-	var data struct{ Data []thread }
-	if e := a.rpc.call("thread/list", object{"sourceKinds": kinds, "cwd": a.Dir, "limit": 32, "archived": false, "sortKey": "updated_at"}, &data); e != nil {
-		return nil, e
+	var data struct{ Data []json.RawMessage }
+	params := object{"sourceKinds": kinds, "cwd": a.Dir, "limit": 32, "archived": false, "sortKey": "updated_at"}
+	// Only retry a rejected read, never a resume, submission or closed transport.
+	err := a.rpc.call("thread/list", params, &data)
+	if err == errRPC && a.rpc.ctx.Err() == nil {
+		select {
+		case <-a.rpc.ctx.Done():
+			return nil, a.rpc.ctx.Err()
+		case <-time.After(80 * time.Millisecond):
+		}
+		err = a.rpc.call("thread/list", params, &data)
+	}
+	if err != nil || data.Data == nil {
+		return nil, errRPC
 	}
 	refs := make(map[string]ref)
 	rows := make([]row, 0, 16)
 	unreadable := false
-	for _, t := range data.Data {
+	for _, raw := range data.Data {
+		var t thread
+		if json.Unmarshal(raw, &t) != nil || t.ID == "" || t.Cwd == "" || t.UpdatedAt <= 0 || strings.ContainsRune(t.Cwd, 0) || strings.ContainsRune(t.ID, 0) || len(t.Source) == 0 || string(t.Source) == "null" {
+			unreadable = true
+			continue
+		}
 		if a.source(t) == "" || t.UpdatedAt < time.Now().Add(-24*time.Hour).Unix() {
 			continue
 		}
@@ -263,6 +293,9 @@ func (a *grant) snapshot() (*view, error) {
 	}
 	a.refs = refs
 	v := &view{Rows: rows, Phase: "feed", Until: a.end.UnixMilli(), Mode: a.last}
+	if unreadable {
+		v.Mode = "partial"
+	}
 	if a.pending != "" {
 		v.Phase = "running"
 		v.Detail = "正在继续工作"
@@ -276,7 +309,7 @@ func (a *grant) snapshot() (*view, error) {
 			}
 		}
 	}
-	v.Revision = a.key("feed", v)
+	v.Revision = a.key("feed", a.readEpoch, v)
 	return v, nil
 }
 func (a *grant) notification(p packet) {
@@ -385,6 +418,19 @@ func (a *grant) submit(q event) string {
 	a.last = "已提交到原会话"
 	return "started"
 }
+func (a *grant) readFailure(initial bool) reply {
+	if a.rpc.ctx.Err() != nil || !time.Now().Before(a.end) {
+		return reply{Status: "offline"}
+	}
+	if initial {
+		return reply{Status: "ok", View: &view{
+			Target: g.Target{Revision: a.key("unavailable", a.readEpoch)},
+			Mode:   "readFailed", Phase: "feed", Rows: []row{}, Until: a.end.UnixMilli(),
+		}}
+	}
+	return reply{Status: "readFailed"}
+}
+
 func (a *grant) handle(q event) reply {
 	if time.Now().After(a.end) || a.rpc.ctx.Err() != nil {
 		return reply{Status: "offline"}
@@ -394,12 +440,12 @@ func (a *grant) handle(q event) reply {
 	case "initial", "read":
 		v, e := a.snapshot()
 		if e != nil {
-			return reply{Status: "offline"}
+			return a.readFailure(q.Op == "initial")
 		}
 		return reply{Status: "ok", View: v}
 	case "result", "history":
 		if _, e := a.snapshot(); e != nil {
-			return reply{Status: "offline"}
+			return a.readFailure(false)
 		}
 		if q.Op == "result" {
 			if r, ok := a.refs[q.ID]; ok && !r.row.Job && r.text != "" {

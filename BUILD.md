@@ -1,6 +1,6 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。Mac 第 3 构建用 `v0.3.0-mac.3`，Linux 第 1 构建用 `v0.3.0-linux.1`。两个平台分开发布。
+按发布标签检出对应版本，再运行以下构建命令。Mac 第 3 构建用 `v0.3.0-mac.3`，Linux 第 2 构建用 `v0.3.0-linux.2`。两个平台分开发布。
 
 Check out the matching tag before rebuilding a published artifact. Mac and Linux share a protocol but have independent release tags. A build from main can differ from a previously published archive.
 

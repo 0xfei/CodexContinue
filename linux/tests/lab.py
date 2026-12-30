@@ -1,4 +1,5 @@
 """Linux-only isolated integration fixture. No real account, external model or device."""
+import json
 import os
 from pathlib import Path
 import pty
@@ -20,9 +21,13 @@ cli = bin_dir / "codetinue"
 class Progress:
     def write(self, data):
         if b"event: response.output_item.done" in data and b"LINUX DONE" in data:
-            self.out.write(b'event: response.output_item.done\ndata: {"type":"response.output_item.done","item":{"type":"message","id":"progress","phase":"commentary","role":"assistant","content":[{"type":"output_text","text":"WORKING"}]}}\n\n')
-            self.out.flush()
-            time.sleep(2)
+            for n, text in enumerate(("WORKING", "CHECKING")):
+                item = dict(type="message", id=f"progress{n}", phase="commentary", role="assistant",
+                            content=[dict(type="output_text", text=text)])
+                event = json.dumps(dict(type="response.output_item.done", item=item))
+                self.out.write(f"event: response.output_item.done\ndata: {event}\n\n".encode())
+                self.out.flush()
+                time.sleep(1.5)
         self.out.write(data)
 
 original = Model.do_POST

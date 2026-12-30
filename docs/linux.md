@@ -1,14 +1,16 @@
 # CodeTinue for Linux
 
-[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.1)
+[简体中文](#zh) · [English](#en) · [预发布版 / Prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2)
 
 | `uname -m` | 安装包 / Archive | 校验 / Checksum |
 | --- | --- | --- |
-| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-amd64.tar.gz.sha256) |
-| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.1/CodeTinue-0.3.0-linux.1-arm64.tar.gz.sha256) |
+| x86_64 | [AMD64 · 8.3 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-amd64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-amd64.tar.gz.sha256) |
+| aarch64 | [ARM64 · 7.5 MiB](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-arm64.tar.gz) | [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-linux.2/CodeTinue-0.3.0-linux.2-arm64.tar.gz.sha256) |
 
 <a id="zh"></a>
 ## 在服务器上连接 iPhone
+
+**升级到第 2 构建** 请在旧终端按 Ctrl+C 停止共享，用新目录解压整包。不要混用两个版本的程序。升级后请重新扫码核码。
 
 使用服务器上已登录 Codex CLI 的普通用户。另需支持 `cc-live-4` 的 CodeTinue iPhone App，需单独安装。无需 Mac、图形桌面、Go 或 Python。建议先用测试手机和不含敏感内容的项目，避免覆盖已有连接。
 
@@ -24,7 +26,7 @@
     aarch64) arch=arm64 ;;
     *) echo "Unsupported architecture" >&2; exit 1 ;;
   esac
-  name="CodeTinue-0.3.0-linux.1-$arch"
+  name="CodeTinue-0.3.0-linux.2-$arch"
   sha256sum -c "$name.tar.gz.sha256"
   mkdir -m 700 "$name"
   tar -xzf "$name.tar.gz" --strip-components=1 -C "$name"
@@ -51,12 +53,20 @@
 - `--include-exec` 额外显示批处理结果。可与发送选项组合，批处理始终只读。
 - Linux 预发布版暂不支持媒体预览、远程审批、无人值守长效连接或远程 Shell。需要审批时共享会停止，请回服务器核对。
 
+### 查看进度和回复
+
+1. 在手机打开一个进行中的任务，查看已记录的进度和历史。更新按进度消息显示，不逐字流式输出。
+2. 以 `--allow-send` 配对后，选择这个项目中已完成的空闲会话，发送一条简短指令。请先用测试项目。新一轮开始时显示进行中，收到对应完成事件后可查看新成果。
+3. 单个会话读取失败时，正常会话仍可用。项目列表读取失败时无法发送，下一次成功读取后恢复，无需在授权期内再次扫码。若 CLI 已退出，请检查服务器状态再重新连接。
+
 ### 排查
 
 若二维码放不下，请用 UTF-8 终端，调小字号或放大窗口。保留 `codetinue` 和 `codetinue-host` 在同一目录。doctor 只检查组件和 CLI 是否可用。列表为空时检查项目路径、更新时间和批处理选项。网络需允许访问 Tailcat 目录和中继，不要对公网开放 Codex App Server 或转发 8879。
 
 <a id="en"></a>
 ## Connect over SSH
+
+**Upgrading to build 2?** Stop sharing with Ctrl+C, unpack the entire new archive into a separate directory and pair again. Keep the client and its host on the same version.
 
 Use the non-root Linux account that normally runs your signed-in Codex CLI. You also need a separately installed CodeTinue iPhone app supporting `cc-live-4`. No Mac, graphical desktop, Go or Python is required. Start with a spare device and a non-sensitive workspace.
 
@@ -66,10 +76,12 @@ Use the non-root Linux account that normally runs your signed-in Codex CLI. You 
 4. To send follow-ups to eligible idle threads, start a new pairing with `--allow-send` only on a trusted workspace with no other writers. Messages may consume quota and invoke configured tools. Add `--include-exec` to show batch results, which always remain read-only. No remote approvals, media previews, unattended access or remote shell are provided.
 5. A grant covers one phone for up to 30 minutes from startup. Press Ctrl+C or run `./codetinue revoke` in the extracted folder under the same user and container. Check with `./codetinue status`. Pair again after expiry. Stop sharing before deleting the extracted folder. Revocation cannot erase phone copies or undo submitted work.
 
+Open an active task to see recorded progress and history. With `--allow-send`, select an idle completed test thread and send a short follow-up. Check the new turn and final result in the same conversation. A partial feed keeps readable threads available. If the list cannot be read, sending pauses until a successful refresh. A terminated CLI or expired grant requires a new pairing.
+
 ### 验证范围 / Test coverage
 
-在隔离的 x86-64 Linux 上使用 Codex CLI 0.180.0、模拟手机、回环中继和合成模型验证了配对、原会话续接、进度、成果、回执、重复提交保护和撤销。ARM64 仅构建及校验，真机跨网仍待验证。
+在隔离的 x86-64 Linux 上使用 Codex CLI 0.180.0、模拟手机、回环中继和合成模型验证了配对、原会话续接、两次连续进度更新及历史、成果、回执、重复提交保护和撤销。用合成 RPC 响应另测部分失败、读取恢复和旧操作失效。ARM64 仅构建及校验，真机跨网仍待验证。
 
-The x86-64 integration test used Codex CLI 0.180.0 with a simulated phone, local relay and synthetic model. It covered pairing, progress, results, signed follow-ups in the original context, receipts, replay rejection and revocation. ARM64 was cross-built only. A real iPhone over a public network remains untested.
+The x86-64 integration test used Codex CLI 0.180.0 with a simulated phone, local relay and synthetic model. It covered pairing, two progress updates and history, results, signed follow-ups in the original context, receipts, replay rejection and revocation. Synthetic RPC responses separately verified partial reads, recovery and invalidation of stale actions. ARM64 was cross-built only. A real iPhone over a public network remains untested.
 
 [Build](../BUILD.md) · [Architecture](architecture.md) · [Privacy](../PRIVACY.md) · [Tests](../linux/tests/README.md)

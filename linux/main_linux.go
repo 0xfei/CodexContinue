@@ -23,7 +23,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "0.3.0-linux.1"
+const version = "0.3.0-linux.2"
 const usage = `CodeTinue · Linux
   codetinue doctor
   codetinue pair --project DIR [--allow-send] [--include-exec]
@@ -212,9 +212,7 @@ func serve(parent context.Context, o options, ui console) error {
 	}
 	defer client.close()
 	a := newGrant(o, client, dir)
-	if _, e = a.snapshot(); e != nil {
-		return errors.New("无法读取项目，请核对 Codex CLI 版本和登录状态")
-	}
+	// Project reads start only after the terminal operator has approved the device.
 	c := process(ctx, path)
 	c.Dir = dir
 	c.Env = childEnv()

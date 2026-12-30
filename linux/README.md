@@ -2,15 +2,17 @@
 
 在可信的 SSH 终端运行，无需 Mac、桌面环境、Go 或 Python。使用已有 Codex CLI 的普通用户和配置，先确认该用户能在项目中运行 Codex。此版本使用 cc-live-4，需要兼容的 iPhone 客户端。真机跨网尚待验证，建议先用测试设备和非敏感项目。
 
+**升级到 0.3.0-linux.2** 请先在旧目录运行 `./codetinue revoke` 或按 Ctrl+C，确认共享已停止。将新包解压到新目录，两个程序要来自同一版本。重新配对时默认只读。
+
 ## 开始使用
 
 用 `uname -m` 查看服务器架构。x86_64 选 amd64，aarch64 选 arm64。将对应压缩包和校验文件传到该用户的私有目录，以下示例为 amd64。
 
 ```sh
-sha256sum -c CodeTinue-0.3.0-linux.1-amd64.tar.gz.sha256 &&
-mkdir -m 700 CodeTinue-0.3.0-linux.1-amd64 &&
-tar -xzf CodeTinue-0.3.0-linux.1-amd64.tar.gz --strip-components=1 -C CodeTinue-0.3.0-linux.1-amd64 &&
-cd CodeTinue-0.3.0-linux.1-amd64 &&
+sha256sum -c CodeTinue-0.3.0-linux.2-amd64.tar.gz.sha256 &&
+mkdir -m 700 CodeTinue-0.3.0-linux.2-amd64 &&
+tar -xzf CodeTinue-0.3.0-linux.2-amd64.tar.gz --strip-components=1 -C CodeTinue-0.3.0-linux.2-amd64 &&
+cd CodeTinue-0.3.0-linux.2-amd64 &&
 ./codetinue doctor &&
 ./codetinue pair --project "$HOME/my-project"
 ```
@@ -26,6 +28,10 @@ cd CodeTinue-0.3.0-linux.1-amd64 &&
 - 要查看 codex exec 的批处理记录，另加 `--include-exec`。批处理始终只读。这里没有媒体下载、远程审批和长效授权。
 - 在原终端按 Ctrl+C，或在同一台服务器、同一用户的另一个终端里进入相同目录，运行 `./codetinue status` 查看状态，`./codetinue revoke` 停止共享。若使用容器，两终端应位于同一容器内。停止后可直接删除解压目录。已提交的工作和手机缓存不会随撤销删除。
 
+## 任务更新
+
+运行中的任务按已记录的进度刷新，手机可查看最近的进度历史。单条会话不可读时，其他可用会话仍会显示。任务列表暂时不可读时暂停发送，连接仍有效时下次读取可恢复。若 CLI 退出、审批导致共享停止或授权到期，请先核对原会话，再重新配对。不要重复提交结果未知的消息。
+
 ## 数据与网络
 
 手机可看到项目名、会话名、时间、进度和最新文字成果，可能保存在手机。不会发送整段聊天、工具输出或登录文件。会隐藏部分常见凭据、网址和代码块，无法保证识别所有敏感内容。只共享允许手机看到的项目。Codex 仍按自身设置保存会话。CodeTinue 使用私有临时目录存放控制套接字和防重复提交的摘要，正常退出清除本次授权数据。
@@ -35,3 +41,5 @@ cd CodeTinue-0.3.0-linux.1-amd64 &&
 ## Quick start
 
 Use the archive for your CPU and a non-root account with an existing Codex CLI login. Verify the checksum, extract both binaries together, then run the commands above with your project path. Scan the QR in CodeTinue on iPhone and compare the codes before confirming. Keep the trusted SSH terminal open. Ctrl+C or `./codetinue revoke` ends the grant. Read-only by default. Only enable `--allow-send` on a trusted project with no concurrent writers. Batch jobs require `--include-exec` and are always read-only. A grant lasts up to 30 minutes. Live phone connectivity has not yet been tested.
+
+To upgrade, stop sharing, extract both executables into a new directory and pair again. With `--allow-send`, you can send a signed follow-up to an eligible idle conversation. A failed read blocks sends until a successful refresh. One unreadable conversation need not hide the others. Check the original conversation before retrying a message with an unknown outcome.

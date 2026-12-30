@@ -135,18 +135,36 @@ func TestLive(t *testing.T) {
 	if r = call(commit); r.Status != "expired" {
 		t.Fatal("duplicate", r.Status)
 	}
-	progress := false
-	for i := 0; i < 50; i++ {
-		time.Sleep(120 * time.Millisecond)
-		v2 := call(w.Request{Op: "read", ID: "feed:"}).View
-		if v2 == nil {
-			t.Fatal("read")
-		}
-		if j := v2.Current; j != nil && j.History != "" {
-			h := call(w.Request{Op: "history", ID: j.History + ":0"})
-			var page struct{ Entries []entry }
-			if h.Status == "ok" && json.Unmarshal([]byte(h.Body), &page) == nil && len(page.Entries) > 0 && page.Entries[0].Text == "WORKING" {
-				progress = true
+	var seen []string
+	revision := v1.Revision
+	for i := 0; i < 75; i++ {
+		time.Sleep(100 * time.Millisecond)
+		update := call(w.Request{Op: "read", ID: "feed:" + revision})
+		if update.Status != "unchanged" {
+			v2 := update.View
+			if update.Status != "ok" || v2 == nil || v2.BindingID != v1.BindingID || v2.Revision == revision {
+				t.Fatal("feed update", update.Status)
+			}
+			revision = v2.Revision
+			if j := v2.Current; j != nil && j.History != "" {
+				if j.ThreadRef != row1.ThreadRef || j.TurnRef == row1.TurnRef || !j.Job {
+					t.Fatal("wrong active thread")
+				}
+				h := call(w.Request{Op: "history", ID: j.History + ":0"})
+				var page struct{ Entries []entry }
+				if h.Status == "ok" && json.Unmarshal([]byte(h.Body), &page) == nil && len(page.Entries) > 0 {
+					text := page.Entries[0].Text
+					if text != j.Summary || j.Updated == 0 {
+						t.Fatal("progress mismatch")
+					}
+					if len(seen) == 0 || seen[len(seen)-1] != text {
+						seen = append(seen, text)
+						t.Log("progress", text)
+					}
+					if text == "CHECKING" && (len(page.Entries) < 2 || page.Entries[1].Text != "WORKING") {
+						t.Fatal("previous progress missing")
+					}
+				}
 			}
 		}
 		r = call(w.Request{Op: "receipt", ID: a.CommandID})
@@ -157,8 +175,8 @@ func TestLive(t *testing.T) {
 	if r.Status != "completed" {
 		t.Fatal("receipt", r.Status)
 	}
-	if !progress {
-		t.Error("live progress missing")
+	if len(seen) != 2 || seen[0] != "WORKING" || seen[1] != "CHECKING" {
+		t.Error("missing sequential progress")
 	}
 	final := call(w.Request{Op: "read", ID: "feed:"}).View
 	found := false
