@@ -1,5 +1,6 @@
 """Run in an isolated copy of the Mac service. No phone or real Codex directory."""
 import contextlib
+import datetime
 import json
 import os
 from pathlib import Path
@@ -94,9 +95,33 @@ def main():
             bridge.lib.refresh(True)
             read("COMMITTED")
             writer.rollback()
+            # The legacy response must stay a list even for a formatted result.
+            project=root/"project"
+            project.mkdir()
+            writer.execute("UPDATE threads SET cwd=?",(str(project),))
+            writer.commit()
+            (project/"sample.png").write_bytes(b"fixture")
+            url="https://example.org/review?ref=private"
+            body=f"### Result\n**Ready** [Review]({url})\n![Image](sample.png)\n|A|B|\n|---|---|\n|1|2|"
+            with log.open("a") as out:
+                print(json.dumps(dict(type="event_msg",timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    payload=dict(type="task_complete",turn_id="fixture",last_agent_message=body))),file=out)
+            bridge.lib.refresh(True)
+            ref=request()["View"]["Rows"][0]["revision"]
+            files=json.loads(request("files",ID=ref)["Body"])
+            doc=json.loads(request("files",ID=ref,Value="markdown-1")["Body"])
+            assert [f["Name"] for f in files]==["sample.png"] and doc["Files"]==files
+            md=doc["Markdown"]
+            assert "### Result\n**Ready**" in md and md.index("ct-file:"+files[0]["ID"])<md.index("|---|---|")
+            link,=doc["Links"]
+            assert "ct-web://"+link in md and "ref=private" not in md
+            assert request("source",ID=link)["Body"]==url
             writer.execute("DELETE FROM threads")
             writer.commit()
+            bridge.lib.refresh(True)
             read()
+            assert request("source",ID=link)["Status"]=="expired"
+            print("PASS formatted result, media order, legacy file list and link expiry")
         print("PASS permissions, committed WAL, no dirty read, genuine empty feed")
         db.rename(root/"offline")
         start=time.monotonic()

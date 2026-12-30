@@ -261,7 +261,7 @@ class Bridge:
             key=ev['ID']
             if not any(r['revision']==key and not r.get("Job") for r in self.sync()['Rows']):
                 return dict(Status="expired")
-            if op=="files":return self.lib.originals_for(key)
+            if op=="files":return self.lib.originals_for(key,rich=ev.get("Value")=="markdown-1")
             body=self.lib.outputs.get(key)
             return dict(Status="ok",Body=body) if body else dict(Status="expired")
         if op in ("history","tiny","cover","clip","preview","thumbs"):

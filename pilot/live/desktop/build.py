@@ -1,6 +1,6 @@
 """Build the standalone cc-live-4 Mac app with a local ad hoc signature."""
 from pathlib import Path
-import argparse, os, plistlib, shutil, subprocess, sys, tempfile
+import argparse, json, os, plistlib, shutil, subprocess, sys, tempfile
 
 HERE=Path(__file__).resolve().parent
 LIVE=HERE.parent
@@ -10,9 +10,23 @@ DESK=ROOT
 def run(*args,**kw):
     subprocess.run(args,check=True,cwd=ROOT,timeout=240,**kw)
 
-def check_keychain_target(tags):
+def rich_overlay(tmp):
+    """Compile Mac-only request handling without changing the Linux host inputs."""
+    sources=(LIVE/"wire/wire.go",LIVE/"mac/main.go")
+    replacements={}
+    for src in sources:
+        copy=tmp/src.name
+        shutil.copyfile(src,copy)
+        replacements[str(src)]=str(copy)
+    subprocess.run(["/usr/bin/patch","-s","-t","-F","0","-p1","-i",HERE/"rich.patch"],
+                   cwd=tmp,check=True,timeout=15)
+    overlay=tmp/"rich.json"
+    overlay.write_text(json.dumps({"Replace":replacements}))
+    return "-overlay="+str(overlay)
+
+def check_keychain_target(tags,overlay):
     # Never let a simulator/file-backed grant store enter a queue-enabled app.
-    listing=subprocess.check_output(["go","list","-mod=readonly",tags,
+    listing=subprocess.check_output(["go","list","-mod=readonly",tags,overlay,
         "-f",'{{.Name}} {{join .GoFiles " "}} {{join .CgoFiles " "}}',
         "./internal/livegrant","./pilot/live/mac"],cwd=ROOT,text=True)
     files=set(listing.split())
@@ -50,7 +64,7 @@ def build(tmp,out,python_src):
     # Keep it monotonic across the public version reset to 0.1.0.
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="12",CodeTinueVersion="12",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="13",CodeTinueVersion="13",
         CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
         CFBundleShortVersionString="0.1.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"
@@ -60,9 +74,10 @@ def build(tmp,out,python_src):
     run(*flags,"-parse-as-library",LIVE/"MediaSource.swift",LIVE/"Clip.swift","-o",helpers/"Clip")
     tags=subprocess.check_output([sys.executable,DESK/"scripts/tags.py"],cwd=ROOT,text=True).strip()
     tags+=",queuev5"
-    check_keychain_target(tags)
+    overlay=rich_overlay(tmp)
+    check_keychain_target(tags,overlay)
     host=helpers/"device-host"
-    run("go","build","-mod=readonly","-buildvcs=false","-trimpath",tags,"-ldflags=-s -w","-o",host,"./pilot/live/mac")
+    run("go","build","-mod=readonly","-buildvcs=false","-trimpath",tags,overlay,"-ldflags=-s -w","-o",host,"./pilot/live/mac")
     with (resources/"THIRD-PARTY-NOTICES.txt").open("w") as notices:
         run(sys.executable,DESK/"scripts/notices.py",host,"--target","./pilot/live/mac","--inventory",tmp/"inventory.json",stdout=notices,env=dict(os.environ,GOFLAGS=tags))
     for path in (app,*app.rglob("*")):

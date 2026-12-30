@@ -1,8 +1,8 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 12 的安装包和 Linux 客户端源码。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 13 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 12 release and Linux sources. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 13 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 
@@ -46,6 +46,12 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 索引测试仅在临时目录中运行，使用合成会话和应用内的解释器，覆盖缺失的 WAL 辅助文件、锁竞争、权限错误、坏记录、空列表和读取恢复。测试不需要配对。
 
 The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. For the gate and signature tests, run `go test -race -tags localtest,queuev5 ./pilot/live/mac ./internal/guidance ./internal/livegrant`. Never distribute a test build.
+
+### 构建 13 的富文本预览 / Formatted results in build 13
+
+请使用上面的 `build.py` 构建 Mac 版。脚本调用 macOS 的 `/usr/bin/patch`，将[富文本补丁](pilot/live/desktop/rich.patch)应用到两个 Go 文件的临时副本，通过 `go build -overlay` 编译进 Mac 服务。无需手动应用补丁。直接编译共享 Go 包不会包含这项功能。
+
+Use `build.py` above for the Mac app. It applies the [Mac patch](pilot/live/desktop/rich.patch) to temporary copies of the request and gateway files with `/usr/bin/patch`, then passes them to Go using `-overlay`. The shared sources stay unchanged. The bundled service test checks formatted results and compatibility with the original file list.
 
 ## 界面语言验证 / Language checks
 

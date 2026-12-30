@@ -1,0 +1,19 @@
+--- a/wire.go
++++ b/wire.go
+@@ -58,2 +58,3 @@
+-type Request struct {
+-	Remember  string `json:",omitempty"`
++type Request struct {
++	Rich      bool   `json:",omitempty"` // Opt in to formatted text alongside the files list.
++	Remember  string `json:",omitempty"`
+--- a/main.go
++++ b/main.go
+@@ -284,2 +284,6 @@
+-	if (q.Op == "result" || q.Op == "files" || q.Op == "source") && len(q.ID) == 32 {
+-		r := s.call(event{Op: q.Op, ID: q.ID})
++	if (q.Op == "result" || q.Op == "files" || q.Op == "source") && len(q.ID) == 32 {
++		request := event{Op: q.Op, ID: q.ID}
++		if q.Op == "files" && q.Rich {
++			request.Value = "markdown-1"
++		}
++		r := s.call(request)

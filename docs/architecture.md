@@ -16,7 +16,7 @@ Linux queries Codex App Server over private stdio. The controller fetches tasks 
 
 ## Mac
 
-Mac 0.1.0（构建 12）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.1.0（构建 13）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
@@ -27,6 +27,12 @@ Mac 0.1.0（构建 12）使用 `cc-live-4`。安装包包含 Swift 界面、内�
 | 发送 | 由设备签署挑战。核验授权、动作、目标与期限。在本机恢复空闲原会话，确认轮次未变化并检查只读沙箱后请求开始下一轮 | [通信](../pilot/live/mac/main.go) · [动作检查](../internal/guidance/guard.go) · [桥接](../pilot/live/desktop/bridge.py) |
 | 回执 | 通过同一线程的新轮次结束事件确认完成。传输成功不代表执行完成。断线后请先回电脑核对，不自动重发 | [App Server 客户端](../pilot/live/desktop/live_client.py) |
 | 撤销 | 停止当前通道和待处理邀请。撤销不能回滚已送达的任务 | [窗口和进程生命周期](../pilot/live/desktop/Desktop.swift) |
+
+### 已完成成果预览 / Formatted results
+
+已授权的兼容手机可在 `files` 请求中设置 `Rich=true`。[Mac 网关](../pilot/live/desktop/rich.patch)将请求转为 `markdown-1`，[服务](../pilot/live/desktop/bridge.py)返回 Markdown、附件列表和链接引用。原请求仍返回文件列表。完整网页地址由手机按引用另行请求，Mac 不预取网页。成果版本变化后旧引用失效。
+
+A paired phone with view access can request rich text for a completed result. The Mac preserves headings, emphasis, tables and attachment positions. The phone can resolve an HTTPS link separately while the result is current. Older clients still receive the original file list.
 
 ### 长期配对与原生直连 / Pairing and direct follow-ups
 

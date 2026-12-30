@@ -17,10 +17,13 @@ def redact_code(text):
 
 def clean(t,limit):
     t=LINK.sub(lambda m: "" if m[1] else m[2],redact_code(t or ""))
+    return scrub(t).replace("**","").replace("`","").strip()[:limit]
+
+def scrub(t):
     t=re.sub(r'(?i)(?:https?://|/Users/|/private/|/var/|/tmp/)\S+','〔链接〕',t)
     t=re.sub(r'(?i)\b(?:sk-|ghp_|bearer +|password\s*[=:]|token\s*[=:]|api_key\s*[=:])\S+','〔已隐藏〕',t)
     t=re.sub(r'[\x00-\x09\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]','',t)
-    return re.sub(r'\n{3,}','\n\n',t.replace("**","").replace("`","")).strip()[:limit]
+    return re.sub(r'\n{3,}','\n\n',t)
 NEXT = re.compile(r'^(?:(?:我建议|建议)?(?:接下来|下一步|后续建议)|我建议|建议[：:]|Next steps?\b|I recommend\b|Recommendation:)',re.I)
 HEADING = re.compile(r'(?:下一步(?:建议)?|接下来|后续建议|建议|Next steps?|Recommendation)[：:]?',re.I)
 
@@ -142,7 +145,7 @@ PICTURE={".png",".jpg",".jpeg",".webp",".heic"}
 BLOCK_SIZE=128<<10
 PIECE_SIZE=16<<10
 
-def web_file(value):
+def web_file(value,*,page=False):
     # Never fetch a link on the Mac. Resolve the full URL only for a user-initiated request.
     if not value.lower().startswith("https://") or len(value)>4096 or re.search(r"[\\\s\x00-\x1f]",value):return
     try:
@@ -150,9 +153,65 @@ def web_file(value):
         if (not u.hostname or u.username is not None or u.password is not None or u.port not in (None,443)
             or not re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}",u.hostname) or u.hostname.endswith(".local")):return
         path=Path(unquote(u.path))
-        if not path.name.startswith(".") and path.suffix.lower() in DOCUMENT|PICTURE|AUDIO|VIDEO:
+        if page or (not path.name.startswith(".") and path.suffix.lower() in DOCUMENT|PICTURE|AUDIO|VIDEO):
             return (path,u.hostname,value)
     except ValueError:return
+
+
+BARE_WEB=re.compile(r'https://[^\s<>()\[\]，。；、！？「」]+',re.I)
+
+def formatted_output(text,placements,previous):
+    # Only opaque references enter the document. Resolve an HTTPS destination
+    # on a deliberate tap, just as for a file download. Never send raw rollouts.
+    if len(text)>65536:return "",{}
+    pages={}
+    prior={value:key for key,value in previous.items()}
+    def web(value,label):
+        target=web_file(value,page=True)
+        if not target or len(pages)>=32:return label or "〔链接〕"
+        key=prior.setdefault(target,token())
+        pages[key]=target
+        return "["+(label or target[1])+"](ct-web://"+key+")"
+    def plain(value):
+        def bare(match):
+            address=match[0].rstrip(".,;!")
+            return web(address,"")+match[0][len(address):]
+        return scrub(BARE_WEB.sub(bare,value))
+    # Keep sentences and table rows intact. A standalone media link becomes
+    # its card, while a link in prose retains its caption above the card.
+    lines=[]
+    offset=0
+    queued=[]
+    for line in text.split("\n"):
+        table=line.count("|")>=2
+        if queued and not table:
+            lines.extend(queued)
+            queued=[]
+        parts=[]
+        start=0
+        standalone=not LINK.sub("",line).strip(" \t·•|")
+        for match in LINK.finditer(line):
+            parts.append(plain(line[start:match.start()]))
+            start=match.end()
+            pos=offset+match.start()
+            label=scrub(match[2]).strip()
+            if pos in placements:
+                if placements[pos]:queued.append("ct-file:"+placements[pos])
+                if not standalone:parts.append(label)
+            elif match[3].lower().startswith("https://") and not web_file(match[3]):
+                parts.append(web(match[3],label))
+            elif not match[1]:
+                parts.append(label)
+        parts.append(plain(line[start:]))
+        value="".join(parts).strip()
+        if not standalone or value.strip(" \t·•|"):lines.append(value)
+        elif not line.strip():lines.append("")
+        if queued and not table:
+            lines.extend(queued)
+            queued=[]
+        offset+=len(line)+1
+    body=re.sub(r'\n{3,}', '\n\n',"\n".join(lines+queued)).strip()
+    return (body,pages) if len(body.encode())<=65536 else ("",{})
 
 
 @contextlib.contextmanager
@@ -360,6 +419,7 @@ class Library:
         self.history={}
         self.videos={}
         self.originals={}
+        self.documents={}
         self.probes={}
         self.quota={}
         self.rows=[]
@@ -381,6 +441,7 @@ class Library:
         history,turns,videos,probes={},{},{},{}
         live_targets={}
         originals={}
+        documents={}
         newest,windows=0,{}
         def identify(photo):
             key=next((k for k,v in self.refs.items() if v==photo),None) or next((k for k,v in refs.items() if v==photo),None) or token()
@@ -464,6 +525,7 @@ class Library:
                 ref=old or token()
                 previous=next((r for r in self.rows if r["revision"]==ref),{})
                 images,clips,files=[],[],{}
+                placements={}
                 video_count=audio_count=other_count=0
                 prior_files=self.originals.get(old,{})
                 for m in LINK.finditer(text):
@@ -472,17 +534,25 @@ class Library:
                     if name.lower().startswith("https://") or ext in DOCUMENT:
                         if other_count>=24:continue
                         source=web_file(name) if name.lower().startswith("https://") else image_ref(name,cwd,tid,document=True)
-                        if not source or source in files.values():continue
+                        if not source:continue
+                        if source in files.values():
+                            placements[m.start()]=None
+                            continue
                         keyID=next((k for k,v in prior_files.items() if v==source),None) or token()
                         files[keyID]=source
+                        placements[m.start()]=keyID
                         other_count+=1
                     elif ext in VIDEO or ext in AUDIO:
                         movie=ext in VIDEO
                         if (movie and video_count>=2) or (not movie and audio_count>=24):continue
                         source=image_ref(name,cwd,tid,video=movie,audio=not movie)
-                        if not source or source in files.values() or not media_header(source):continue
+                        if not source or not media_header(source):continue
+                        if source in files.values():
+                            placements[m.start()]=None
+                            continue
                         keyID=next((k for k,v in prior_files.items() if v==source),None) or token()
                         files[keyID]=source
+                        placements[m.start()]=keyID
                         if not movie:
                             audio_count+=1
                             continue
@@ -500,12 +570,17 @@ class Library:
                         photo=image_ref(name,cwd,tid)
                         if photo:
                             pic=identify(photo)
-                            if pic not in images:images.append(pic)
+                            if pic not in images:
+                                images.append(pic)
+                                placements[m.start()]=pic
                             files[pic]=photo
                 output=clean(text,len(text)) or "已完成"
+                document=formatted_output(text,placements,self.documents.get(old,("",{}))[1])
                 if tid==TEST and info[-1]=="turn_aborted":
                     output="上轮已中断。此前结果 · "+output
+                    document=("",{})
                 if old and (self.outputs.get(old)!=output or previous.get("Images")!=images or
+                            self.documents.get(old)!=document or
                             previous.get("Videos")!=clips or previous.get("CanEdit")!=can_edit or
                             list(prior_files.items())!=list(files.items())):
                     ref,previous=token(),{}
@@ -513,6 +588,7 @@ class Library:
                         vid=clip["ID"]
                         videos[vid]=(*videos[vid][:2],ref)
                 if files:originals[ref]=files
+                documents[ref]=document
                 outputs[ref]=output
                 detail=output if len(output)<=1400 else output[:1399]+"…"
                 items[ref]=key
@@ -539,6 +615,7 @@ class Library:
         self.live_targets=live_targets
         self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
         self.originals=originals
+        self.documents=documents
         self.outputs=outputs
         self.watched={} if partial else watched
         self.updated=time.monotonic()
@@ -559,7 +636,7 @@ class Library:
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):data=b""
         if not data:self.thumbs.pop(key,None)
         return data
-    def originals_for(self,revision):
+    def originals_for(self,revision,*,rich=False):
         files=[]
         groups={}
         for key,ref in self.originals.get(revision,{}).items():
@@ -572,12 +649,19 @@ class Library:
                               Movie=not remote and ext in VIDEO,Group=group,
                               Document=remote or ext in DOCUMENT,Photo=not remote and ext in PICTURE,
                               Host=ref[1] if remote else None))
-        return dict(Status="ok",Body=json.dumps(files,ensure_ascii=False))
+        payload=files
+        if rich:
+            body,pages=self.documents.get(revision,("",{}))
+            payload=dict(Files=files,Markdown=body,Links={k:v[1] for k,v in pages.items()})
+        return dict(Status="ok",Body=json.dumps(payload,ensure_ascii=False))
 
     def block(self,key,rows,op="block"):
         ident,_,index=key.partition(":")
         if not re.fullmatch(r"[0-9a-f]{32}",ident):return dict(Status="expired")
         for row in rows:
+            if op=="source" and key==ident:
+                page=self.documents.get(row["revision"],("",{}))[1].get(ident)
+                if page:return dict(Status="ok",Body=page[2])
             ref=self.originals.get(row["revision"],{}).get(ident)
             if not ref:continue
             if len(ref)==3:
