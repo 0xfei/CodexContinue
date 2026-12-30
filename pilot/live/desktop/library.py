@@ -228,13 +228,75 @@ def last_limits(path):
                 if type(reset)!=int or not observed//1000<reset<=observed//1000+minutes*60+60:continue
                 windows["Short" if minutes==300 else "Weekly"]=dict(Remaining=round(100-used),ResetsAt=reset)
             return observed,windows
-    except (ValueError,KeyError,AttributeError,TypeError,OverflowError,OSError):pass
+    except (ValueError,KeyError,AttributeError,TypeError,OverflowError,OSError,RuntimeError):pass
     return 0,{}
 
 def file_version(path):
     try:st=path.stat()
     except OSError:return None
     return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+class IndexUnavailable(Exception):
+    """A failed query has no snapshot. Never put SQLite details on the wire."""
+
+def _query_index(uri,deadline):
+    if time.monotonic()>=deadline:raise IndexUnavailable
+    with contextlib.closing(sqlite3.connect(uri,uri=True,timeout=.09)) as con:
+        con.execute("PRAGMA query_only=ON")
+        # Invalid UTF-8 must invalidate one record, not the entire SELECT.
+        con.text_factory=lambda b:b.decode("utf-8","surrogateescape")
+        con.set_progress_handler(lambda: int(time.monotonic()>=deadline),2000)
+        return con.execute("""SELECT id,rollout_path,cwd,CASE WHEN name!=first_user_message THEN substr(name,1,64) ELSE '' END
+                FROM threads WHERE archived=0 AND source='vscode' AND updated_at>? ORDER BY updated_at DESC LIMIT 80""",(int(time.time()-86400),)).fetchall()
+
+def _exists(path):
+    try:os.lstat(path)
+    except FileNotFoundError:return False
+    return True
+
+def _index_attempt(db,retry,deadline):
+    # The live database always uses SQLite's normal read-only WAL handling.
+    with db.open("rb") as source:
+        st=os.fstat(source.fileno())
+        if not stat.S_ISREG(st.st_mode):raise IndexUnavailable
+        header=source.read(20)
+        if len(header)!=20:raise IndexUnavailable
+        sides=[str(db)+suffix for suffix in ("-wal","-shm","-journal")]
+        if header[18:20]!=b"\x02\x02" or (_exists(sides[0]) and _exists(sides[1])):
+            return _query_index(db.as_uri()+"?mode=ro",deadline)
+        if not retry or any(map(_exists,sides)):raise IndexUnavailable
+        # Only the bundled Mac runtime can make an atomic CoW clone. A partial
+        # WAL pair, another SQLite owner or a changing index invalidates it.
+        try:import _ctindex
+        except ImportError:raise IndexUnavailable from None
+        def quiet():
+            if not _ctindex.unlocked(source.fileno()) or any(map(_exists,sides)):
+                raise IndexUnavailable
+            v=os.lstat(db)
+            if not os.path.samestat(st,v) or (st.st_size,st.st_mtime_ns,st.st_ctime_ns)!=(v.st_size,v.st_mtime_ns,v.st_ctime_ns):
+                raise IndexUnavailable
+        quiet()
+        with tempfile.TemporaryDirectory(prefix="codetinue-index-") as folder:
+            path=Path(folder)/"snapshot"
+            _ctindex.clone(source.fileno(),os.fsencode(path))
+            with path.open("rb") as clone:
+                path.unlink()
+                quiet()
+                rows=_query_index(f"file:/dev/fd/{clone.fileno()}?mode=ro&immutable=1",deadline)
+                quiet()
+                return rows
+
+def read_index(db):
+    deadline=time.monotonic()+1.5
+    for delay in (0,.06,.18,.30):
+        if time.monotonic()+delay>=deadline:break
+        if delay:time.sleep(delay)
+        try:return _index_attempt(db,delay>0,deadline)
+        except PermissionError:break
+        except sqlite3.Error as error:
+            if getattr(error,"sqlite_errorcode",0)&255 in (1,3,17,23,26):break
+        except (OSError,IndexUnavailable):pass
+    raise IndexUnavailable from None
 
 class Library:
     def __init__(self):
@@ -253,6 +315,8 @@ class Library:
         self.rows=[]
         self.version=token()
         self.updated=-10
+        self.index_failed=False
+        self.partial=False
         self.watched={}
     def close(self):
         self.pool.shutdown(wait=False,cancel_futures=True)
@@ -262,7 +326,7 @@ class Library:
         if (not force and time.monotonic()-self.updated<3 and self.watched
                 and all(file_version(p)==v for p,v in self.watched.items())):return
         db=CODEX/"state_5.sqlite"
-        watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"))}
+        watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"),db.with_name(db.name+"-shm"),db.with_name(db.name+"-journal"))}
         rows,refs,items,running,outputs=[],{},{},{},{}
         history,turns,videos,probes={},{},{},{}
         newest,windows=0,{}
@@ -270,27 +334,44 @@ class Library:
             key=next((k for k,v in self.refs.items() if v==photo),None) or next((k for k,v in refs.items() if v==photo),None) or token()
             refs[key]=photo
             return key
-        con=sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=.25)
-        try:
-            entries=con.execute("""SELECT id,rollout_path,cwd,CASE WHEN name!=first_user_message THEN substr(name,1,64) ELSE '' END
-                FROM threads WHERE archived=0 AND source='vscode' AND updated_at>? ORDER BY updated_at DESC LIMIT 80""",(int(time.time()-86400),)).fetchall()
-        finally:con.close()
-        visible={x[0] for x in entries}
+        try:entries=read_index(db)
+        except IndexUnavailable:
+            self.watched={}
+            self.index_failed=True
+            raise
+        partial=False
+        visible={x[0] for x in entries if isinstance(x[0],str)}
         self.cache={k:v for k,v in self.cache.items() if k in visible}
         for tid,path,directory,name in entries:
-            if not re.fullmatch('[0-9a-f-]{36}',tid):continue
-            cwd=Path(directory).resolve()
-            active_only=private_project(cwd)
-            if tid in EXCLUDE and not active_only:continue
-            p=Path(path).resolve()
-            if not p.is_relative_to(CODEX/'sessions') or tid not in p.name:continue
             try:
+                if not isinstance(tid,str) or not re.fullmatch('[0-9a-f-]{36}',tid):
+                    raise ValueError
+                if not all(isinstance(x,str) and x.startswith("/") and "\0" not in x for x in (path,directory)):
+                    raise ValueError
+                for value in (directory,path,name or ""):value.encode("utf-8")
+                cwd=Path(directory).resolve()
+                active_only=private_project(cwd)
+                if tid in EXCLUDE and not active_only:continue
+                p=Path(path).resolve()
+                if not p.is_relative_to(CODEX/'sessions') or tid not in p.name or not p.is_file():
+                    raise ValueError
                 watched[p]=file_version(p)
-                if watched[p] is None:continue
+                if watched[p] is None:raise ValueError
                 sig=(p,watched[p],active_only)
                 if self.cache.get(tid,(None,))[0]!=sig:
                     updates=[]
-                    self.cache[tid]=(sig,tail(p,active_only=active_only,updates=updates),updates,last_limits(p))
+                    activity=tail(p,active_only=active_only,updates=updates)
+                    if activity[0] is None and not active_only and watched[p][2]>0:
+                        # No lifecycle is normal for a newly created session. Distinguish
+                        # it from unreadable or malformed JSON without sending the log.
+                        if next(events(p),None) is None:
+                            with p.open("rb") as source:
+                                head=source.readline(300001)
+                            if len(head)<=300000 and not isinstance(json.loads(head),dict):raise ValueError
+                    try:limits=last_limits(p)
+                    except (OSError,ValueError,KeyError,TypeError,RuntimeError,OverflowError):
+                        limits=(0,{})
+                    self.cache[tid]=(sig,activity,updates,limits)
                 observed,limits=self.cache[tid][3]
                 if observed>newest:newest,windows=observed,limits
                 last,finished,progress=self.cache[tid][1]
@@ -369,15 +450,23 @@ class Library:
                     CanEdit=can_edit,
                     Blocked="上次操作中断" if info[-1]!="task_complete" and tid!=TEST else "")
                 rows.append(row)
-            except (OSError,ValueError,KeyError,TypeError,AttributeError,OverflowError):continue
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,OverflowError,RuntimeError,IndexError):
+                partial=True
+                if isinstance(tid,str):self.cache.pop(tid,None)
+        if partial and not rows:
+            self.watched={}
+            self.index_failed=True
+            raise IndexUnavailable
         now=millis()
         quota={k:w for k,w in windows.items() if now-newest<86400000 and w["ResetsAt"]*1000>now}
-        if rows!=self.rows or quota!=self.quota:self.version=token()
+        if self.index_failed or self.partial!=partial or rows!=self.rows or quota!=self.quota:self.version=token()
+        self.index_failed=False
+        self.partial=partial
         self.quota=quota
         self.rows,self.items,self.refs,self.running=rows,items,refs,running
         self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
         self.outputs=outputs
-        self.watched=watched
+        self.watched={} if partial else watched
         self.updated=time.monotonic()
         self.thumbs={k:v for k,v in self.thumbs.items() if k in refs or k in videos}
     def page(self,key):
@@ -392,7 +481,8 @@ class Library:
             if key in self.refs:self.thumbs[key]=self.pool.submit(thumbnail,self.refs[key],"thumbs")
             elif key in self.videos:self.thumbs[key]=self.pool.submit(thumbnail,self.videos[key][0],"cover")
         f=self.thumbs.get(key)
-        data=f.result() if f else b""
+        try:data=f.result() if f else b""
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):data=b""
         if not data:self.thumbs.pop(key,None)
         return data
     def media(self,op,key):

@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "codetinue": {
-      "command": "/usr/bin/env",
-      "args": ["./bin/continue", "mcp"],
-      "cwd": "."
-    }
-  }
-}

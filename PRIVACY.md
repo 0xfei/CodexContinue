@@ -21,19 +21,8 @@ CodeTinue 没有自建账号或任务同步服务。公共目录或中继可见 
 
 All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
 
----
+### Mac 索引读取 / Mac index access
 
-# CodeTinue 桌面测试版的隐私边界
+Mac 只读查询本地索引。若 WAL 和 SHM 都缺失，且索引稳定、没有锁或回滚日志，应用可能在私有临时目录克隆整个索引，仅在本机读取。打开克隆后立即移除目录项。如果在此之前崩溃，临时文件可能残留。不会把数据库或克隆传到手机。
 
-本页对应独立 Mac 安装包中的第一版只读协议。查看范围涵盖当前 Codex 数据目录内支持的所有项目，不能按项目排除。不能接受这个范围时，请不要扫码授权。
-
-| 数据 | Mac 上的处理 | 离开 Mac 的内容 |
-| --- | --- | --- |
-| Codex 启用配置、索引及日志 | 读取配置、未归档会话的索引和对应日志，识别正在进行的任务。解析时可能涉及完整记录 | 已配对手机能看到电脑名、任务短编号、名称、开始时间、最近一条进展或读取错误 |
-| 任务文字 | 名称截取至多 64 字，进展至多 160 字。短文本仍可能包含输入原文、项目名、路径、代码片段或其他敏感信息 | 加密发给已授权设备。没有发送完整日志、文件或附件的接口 |
-| 配对与管理 | Mac 在当前用户的 Library/Application Support/CodeTinue 下保存授权、安装状态和控制文件。device.json 包含私钥，不能共享、同步或附在问题报告中 | 二维码包含短时邀请。手机在配对时取得连接凭据。公共目录与中继可能看到 IP、时间和流量大小 |
-| 缓存与退出 | 当前服务在内存中保留读取跟踪和任务快照。退出 Codex 窗口不等于停用后台服务 | 撤销阻止以后读取。已收到的数据和手机本机记录需要在手机上另行处理 |
-
-没有自建账号、云端数据库或任务收集服务。网络连通性依赖第三方组件。授权不允许手机写入、审批或执行工具。若丢失手机，使用 Mac 管理应用的「撤销手机授权」，不要求手机在线。全局禁用仅暂停服务，重新启用时可沿用已有授权。
-
-可从 [任务读取](internal/tasks/list.go)、[传输与存储](host/server.go)、[协议字段](internal/link/link.go) 和 [撤销流程](host/lifecycle.go) 核对。手机应用独立维护。
+When both WAL sidecars are absent and the index is stable and unlocked with no rollback journal, the Mac may clone the entire index in a private temporary directory for a local read. It unlinks the clone immediately after opening it. A crash before that point could leave a temporary file. Neither database is sent to the phone.

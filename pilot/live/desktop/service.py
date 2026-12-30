@@ -63,7 +63,7 @@ class Session:
         if self.stage not in ("approved","active"):return dict(Status="denied")
         result=self.bridge.event(event)
         if self.cancelled.is_set():return dict(Status="offline")
-        if op=="read" and self.stage=="approved" and result["Status"]=="ok":
+        if op=="read" and self.stage=="approved" and result["Status"] in ("ok","readFailed"):
             self.stage="active"
             self.notify("active")
         return result

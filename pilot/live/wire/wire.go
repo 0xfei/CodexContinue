@@ -1,4 +1,4 @@
-// Package wire is a temporary v3 grant, independent of either read-only identity.
+// Package wire defines the cc-live-4 invitation, requests and responses.
 package wire
 
 import (

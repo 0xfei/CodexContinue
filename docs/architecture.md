@@ -8,17 +8,30 @@ The Linux controller owns a private stdio Codex App Server. The shared gate veri
 
 ## Mac
 
-Mac 0.3.0（构建 2）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。它不需要安装旧版 marketplace 插件。下表按用户操作列出可审查的入口。
+Mac 0.3.0（构建 3）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
 | 打开应用 | 验证目标身份，安装到个人应用程序目录或使用已有标准路径。菜单栏可找回窗口 | [Desktop.swift](../pilot/live/desktop/Desktop.swift) |
-| 发起配对 | 本机生成临时邀请。手机扫码后两端显示确认码，用户主动允许才可领取。首次成功读取后显示已连接 | [本地服务](../pilot/live/desktop/service.py) · [协议](../pilot/live/wire/wire.go) |
+| 发起配对 | 本机生成临时邀请。手机扫码后两端显示确认码，用户主动允许才可领取。首次读取即使遇到索引故障也可完成核码连接 | [本地服务](../pilot/live/desktop/service.py) · [协议](../pilot/live/wire/wire.go) |
 | 获取进展 | 读取当前用户支持的、未归档的桌面记录，按轮次组织进展与成果。没有明确正文的完成项不支持发送 | [读取和媒体索引](../pilot/live/desktop/library.py) |
 | 预览 | 按当前授权的引用读取。图片缩放和视频分段在 Mac 完成 | [图片](../pilot/live/Media.swift) · [视频](../pilot/live/Clip.swift) |
 | 发送 | 由设备签署挑战。核验授权、动作、目标与期限。在本机恢复空闲原会话，确认轮次未变化并检查只读沙箱后请求开始下一轮 | [通信](../pilot/live/mac/main.go) · [动作检查](../internal/guidance/guard.go) · [桥接](../pilot/live/desktop/bridge.py) |
 | 回执 | 通过同一线程的新轮次结束事件确认完成。传输成功不代表执行完成。断线后请先回电脑核对，不自动重发 | [App Server 客户端](../pilot/live/desktop/live_client.py) |
 | 撤销 | 停止当前通道和待处理邀请。撤销不能回滚已送达的任务 | [窗口和进程生命周期](../pilot/live/desktop/Desktop.swift) |
+
+## Mac 索引故障与恢复 / Mac index recovery
+
+[读取器](../pilot/live/desktop/library.py)在 1.5 秒重试预算内最多尝试四次。活跃库按 SQLite 只读模式处理 WAL。仅当两份辅助文件都缺失并通过稳定性检查时，才借助[原生运行时](../pilot/live/desktop/Runtime.c)读取已分离的临时克隆。无法安全读取时等待下一次请求。
+
+| 读取状态 | 手机收到的响应 | 操作 |
+| --- | --- | --- |
+| 部分会话不可用 | `ok`，`Mode=partial`，只含正常行 | 正常行保留原权限。进入和退出此状态时更新版本 |
+| 整库不可读或所有行异常 | `readFailed`，无 View | 清除待签操作，拒绝发送，不把旧列表当成新数据 |
+| 核码时索引不可用 | `paired`，`Mode=readFailed`，仅保留有效授权 | 不可操作。恢复后沿用原授权和到期时间 |
+| 成功读取且没有任务 | 正常空列表 | 可清空手机列表 |
+
+A failed read never means an empty feed. Partial results contain only healthy rows. The gateway rejects stale submissions on index failure and keeps the original grant until expiry or revocation. Successful recovery refreshes the revision. [Synthetic regression test](../pilot/live/desktop/test_index.py)
 
 ## Limits
 

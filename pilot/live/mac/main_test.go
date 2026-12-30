@@ -139,3 +139,41 @@ func TestRelay(t *testing.T) {
 		t.Fatal("encoding")
 	}
 }
+
+func TestIndexRetryKeepsPinnedGrant(t *testing.T) {
+	phone := key.NewNode().Public()
+	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := signer.PublicKey.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Gate{candidate: phone, paired: true, pub: pub, grantID: "fixed", until: time.Now().Add(time.Minute), invite: w.Invite{Token: "ticket", Expires: time.Now().Unix() + 30}}
+	q := w.Request{Op: "claim", Token: "ticket", Public: pub}
+	result := ownerReply{Status: "ok", View: &w.View{Phase: "feed", Mode: "readFailed", Until: s.until.UnixMilli(), Target: g.Target{Revision: "shell"}}}
+	s.call = func(event) ownerReply { return result }
+	if r := s.handle(phone, q); r.Status != "paired" || r.View == nil || r.View.Mode != "readFailed" || r.View.BindingID != "fixed" || r.View.CanEdit || len(r.View.Rows) > 0 {
+		t.Fatal("invalid shell")
+	}
+	if s.handle(key.NewNode().Public(), q).Status != "denied" {
+		t.Fatal("pin lost")
+	}
+	result = ownerReply{Status: "ok", View: &w.View{Phase: "feed"}}
+	if r := s.handle(phone, q); r.Status != "paired" || r.View.BindingID != "fixed" {
+		t.Fatal("grant changed")
+	}
+	result = ownerReply{Status: "readFailed"}
+	if r := s.handle(phone, w.Request{Op: "read"}); r.Status != "readFailed" || r.View != nil {
+		t.Fatal("stale result")
+	}
+	result = ownerReply{Status: "ok", View: &w.View{Phase: "feed"}}
+	if r := s.handle(phone, w.Request{Op: "read"}); r.Status != "ok" || r.View.BindingID != "fixed" {
+		t.Fatal("same connection did not recover")
+	}
+	s.invite.Expires = 0
+	if s.handle(phone, q).Status != "expired" {
+		t.Fatal("extended QR lifetime")
+	}
+}

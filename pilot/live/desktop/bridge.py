@@ -2,7 +2,7 @@
 import contextlib, os, queue, sqlite3, subprocess, sys, tempfile, types
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from library import Library, ROOT, OUT, TEST, EXCLUDE, clean, token, millis, tail, scratch, reap_scratch
+from library import Library, IndexUnavailable, ROOT, OUT, TEST, EXCLUDE, clean, token, millis, tail, scratch, reap_scratch
 from library import private_project
 from live_client import Client, PERMISSION, RESOLVED
 COMMAND="item/commandExecution/requestApproval"
@@ -81,7 +81,7 @@ class Bridge:
                     continue
             if x["revision"] in self.blocked:x.update(CanEdit=False,Blocked=self.blocked[x["revision"]])
             rows.append(x)
-        v=dict(Mode=self.status,Phase="running" if self.client else "feed",Rows=rows,Detail=progress or self.status,
+        v=dict(Mode="partial" if self.lib.partial else self.status,Phase="running" if self.client else "feed",Rows=rows,Detail=progress or self.status,
                threadRef=self.ref,turnRef=self.ref,revision=self.ref+self.lib.version,actionRef=self.ref,
                Result="",Suggestion="",Until=self.end,CanEdit=False)
         if self.lib.quota:v["Quota"]=self.lib.quota
@@ -184,6 +184,16 @@ class Bridge:
             except Exception:return self.fail("审批结果待核对，未重试")
         return self.start(ev,ref)
     def event(self,ev):
+        try:return self._event(ev)
+        except IndexUnavailable:
+            # Fail closed without dropping the private pipe or active grant.
+            if ev["Op"]=="submit":return dict(Status="expired")
+            if ev["Op"]=="initial":
+                # Only Gate can request initial after local consent and a pinned claim.
+                return dict(Status="ok",View=dict(Mode="readFailed",Phase="feed",
+                    Rows=[],revision=token(),CanEdit=False,Until=self.end))
+            return dict(Status="readFailed")
+    def _event(self,ev):
         op=ev['Op']
         if millis()>=self.end:return dict(Status="denied")
         if op in ('initial','read'):
@@ -214,7 +224,9 @@ class Bridge:
                         any(key in e["Images"] for e in self.lib.history.get(r.get("History"),[])) for r in rows):
                     return dict(Status="expired")
             start=millis()
-            images=self.lib.media(op,ev['ID'])
+            try:images=self.lib.media(op,ev['ID'])
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
+                return dict(Status="expired")
             print(op,len(images["Images"]),"项",millis()-start,"ms",flush=True)
             return images
         if op=='submit':return dict(Status=self.submit(ev))

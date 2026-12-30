@@ -1,4 +1,4 @@
-// Package guidance contains the v3 action checks for an authenticated owner.
+// Package guidance contains the cc-live-4 action checks for an authenticated owner.
 // It has no network listener. Never derive Offer or Current from a phone payload.
 package guidance
 
@@ -67,6 +67,7 @@ type Current struct {
 
 var ErrDenied = errors.New("guidance unavailable or expired")
 
+// cc-guide-3 is the fixed signature domain used by cc-live-4, not an invitation prefix.
 // Digest binds the precise preview, identity and choice to a device signature.
 // Strings are UTF-8 prefixed by an unsigned 32-bit big-endian byte length.
 func Digest(o Offer, a Action) [32]byte {

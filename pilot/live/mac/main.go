@@ -146,6 +146,14 @@ func (s *Gate) handle(k key.NodePublic, q w.Request) w.Response {
 	}
 	reply := s.call(event{Op: "read"})
 	v := reply.View
+	if reply.Status == "readFailed" {
+		s.pending = g.Action{}
+		s.offer = g.Offer{}
+		if q.Op == "read" {
+			return status("readFailed")
+		}
+		return status("expired")
+	}
 	if reply.Status != "ok" || v == nil {
 		return status("offline")
 	}

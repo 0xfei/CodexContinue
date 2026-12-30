@@ -7,6 +7,36 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <fcntl.h>
+#include <sys/clonefile.h>
+
+// Narrow APFS primitives for the bundled reader. F_GETLK only probes locks.
+static PyObject *index_unlocked(PyObject *self, PyObject *args) {
+    int fd;
+    if (!PyArg_ParseTuple(args, "i", &fd)) return NULL;
+    struct flock probe = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+    if (fcntl(fd, F_GETLK, &probe) < 0) return PyErr_SetFromErrno(PyExc_OSError);
+    return PyBool_FromLong(probe.l_type == F_UNLCK);
+}
+
+static PyObject *index_clone(PyObject *self, PyObject *args) {
+    int fd;
+    const char *path;
+    if (!PyArg_ParseTuple(args, "iy", &fd, &path)) return NULL;
+    if (fclonefileat(fd, AT_FDCWD, path, 0) < 0) return PyErr_SetFromErrno(PyExc_OSError);
+    Py_RETURN_NONE;
+}
+
+static PyMethodDef index_methods[] = {
+    {"unlocked", index_unlocked, METH_VARARGS, NULL},
+    {"clone", index_clone, METH_VARARGS, NULL},
+    {NULL, NULL, 0, NULL}
+};
+static struct PyModuleDef index_module = {
+    PyModuleDef_HEAD_INIT, "_ctindex", NULL, -1, index_methods
+};
+static PyObject *init_index(void) { return PyModule_Create(&index_module); }
+
 static int add_path(PyConfig *cfg, const char *path) {
     wchar_t *decoded = Py_DecodeLocale(path, NULL);
     if (!decoded) return -1;
@@ -25,6 +55,7 @@ int main(int argc, char **argv) {
         || !realpath(raw, resources)
         || snprintf(lib, sizeof(lib), "%s/runtime.zip", resources) >= (int)sizeof(lib)) return 65;
 
+    if (PyImport_AppendInittab("_ctindex", init_index) < 0) return 66;
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
     pre.utf8_mode = 1;
@@ -43,7 +74,7 @@ int main(int argc, char **argv) {
     int result = PyRun_SimpleString(check ?
         "import sys\n"
         "assert sys.flags.isolated and sys.flags.no_site and len(sys.path)==2\n"
-        "import service, sqlite3, concurrent.futures, subprocess, pathlib, secrets\n"
+        "import service, _ctindex, sqlite3, concurrent.futures, subprocess, pathlib, secrets\n"
         "assert sqlite3.connect(':memory:').execute('select 42').fetchone()==(42,)\n"
         "with concurrent.futures.ThreadPoolExecutor(1) as pool: assert pool.submit(secrets.token_hex, 8).result()\n"
         "print('PASS embedded runtime',sys.version.split()[0])\n"

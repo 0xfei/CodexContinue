@@ -29,7 +29,7 @@ def track(path, root):
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
-def inventory(binary, target="./host"):
+def inventory(binary, target="./pilot/live/mac"):
     modules = {}
     roots = {}
     folders = {}
@@ -94,7 +94,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("binary", type=Path)
     parser.add_argument("--inventory", type=Path)
-    parser.add_argument("--target", choices=("./host","./pilot/live/mac"),default="./host")
+    parser.add_argument("--target", choices=("./linux","./pilot/live/mac"),default="./pilot/live/mac")
     args = parser.parse_args()
     entries = inventory(args.binary,args.target)
     if args.inventory:

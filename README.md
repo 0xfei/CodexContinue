@@ -1,6 +1,6 @@
 # CodeTinue
 
-[简体中文](#zh) · [English](#en) · [Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.2) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.1)
+[简体中文](#zh) · [English](#en) · [Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.1)
 
 <a id="zh"></a>
 ## 在 iPhone 上继续 Mac 或 Linux 上的 Codex 会话
@@ -21,8 +21,14 @@
 
 ### Mac 安装与连接
 
+**0.3.0 第 3 构建** · [SHA-256 校验文件](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256)
+
+单条会话损坏时，其他会话仍可查看。任务索引暂时不可用时，Mac 会暂停发送，保留有效连接。索引恢复后，手机下次读取即可刷新，无需在授权期内重新扫码。
+
+**升级前**，请结束当前共享并退出旧应用，用解压后的完整应用替换原文件。若装过只读插件，请先在旧管理工具中撤销授权并停用旧插件。新应用不会替你关闭独立的旧服务。
+
 1. 准备一台运行 macOS 26 或更高版本的 Apple 芯片 Mac，确保已登录 Codex 桌面客户端并能正常使用。
-2. [下载签名并经 Apple 公证的 Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.2/CodeTinue-0.3.0-2-macos-arm64-notarized.zip)（8.81 MiB）。解压，打开 **CodeTinue.app**，点 **安装**。也可先将完整应用拖入「应用程序」。无需终端、Python、Go 或 Xcode。
+2. [下载签名并经 Apple 公证的 Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip)（8.81 MiB）。解压，打开 **CodeTinue.app**，点 **安装**。也可先将完整应用拖入「应用程序」。无需终端、Python、Go 或 Xcode。
 3. 用 iPhone 上的 CodeTinue 扫描二维码。邀请两分钟内有效。核对两端确认码，只有在本人发起且号码一致时，才在 Mac 点 **允许连接**。请勿分享二维码或确认码。
 4. 从手机查看进度和成果。首次发送可选一条独立的已完成测试会话，输入「用一句话概括刚才的结果」，再回原会话核对。桌面正在使用的会话可能只能查看。
 
@@ -54,8 +60,14 @@ Run `./codetinue pair --project "$HOME/my-project"` with your own workspace path
 
 ### Mac setup
 
+**0.3.0 build 3** · [SHA-256 checksum](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256)
+
+A damaged session no longer hides healthy conversations. If the task index becomes unavailable, the Mac blocks sends and keeps the active connection. The next successful read restores the feed without another scan during the grant.
+
+**Upgrading?** Stop sharing, quit the older app and replace the whole app bundle. If you used a separate read-only plugin, revoke access in its manager and disable the plugin. The new app does not stop those services for you.
+
 1. Use an Apple silicon Mac with macOS 26 or later and a working, signed-in Codex desktop client.
-2. [Download the signed and notarized Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.2/CodeTinue-0.3.0-2-macos-arm64-notarized.zip). Unzip it, optionally move the entire app to Applications, open **CodeTinue.app** and choose **安装** (Install). No terminal or developer tools are required.
+2. [Download the signed and notarized Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip). Unzip it, optionally move the entire app to Applications, open **CodeTinue.app** and choose **安装** (Install). No terminal or developer tools are required.
 3. Scan the QR code with CodeTinue on your iPhone within two minutes. Choose **允许连接** (Allow connection) only if you initiated the request and the codes match. Keep both codes private.
 4. Try a follow-up on a completed, non-sensitive test thread and check the original conversation. A busy desktop thread may be view-only. Updates show recorded progress, not a live token stream.
 
@@ -69,6 +81,6 @@ The Mac verifies signed requests against the device, thread, turn and result rev
 
 [Architecture](docs/architecture.md) · [Build from source](BUILD.md) · [Privacy](PRIVACY.md) · [Linux setup](docs/linux.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-**Version guide** · [Mac 0.3.0](pilot/live/desktop/) uses `cc-live-4`. The [older plugin](marketplace/) uses `cc-read-1` and has a separate build and authorization model. [Linux](linux/) uses the same temporary `cc-live-4` protocol as the Mac app.
+**协议支持 / Protocol support** · [Mac](pilot/live/desktop/) 和 [Linux](linux/) 仅维护 `cc-live-4`，不接受旧版二维码。Both platforms support only `cc-live-4`. Older implementations are available in Git history only.
 
 独立项目，许可证尚未确定。 / Independent project. No project license has been selected.
