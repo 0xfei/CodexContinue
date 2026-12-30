@@ -62,7 +62,11 @@ func (s *Gate) setAccess(mask int) bool {
 	if err != nil || d.db.ReplacePayload(d.recordID, data) != nil {
 		return false
 	}
+	prior := s.rights()
 	d.identity = next
+	if s.next != nil && prior&^mask != 0 {
+		s.next.pause(s, false)
+	}
 	s.slot = desktopSlot{}
 	s.offer = g.Offer{}
 	s.pending = g.Action{}

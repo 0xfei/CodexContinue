@@ -56,6 +56,39 @@ func (q *nextTurns) checkpoint(s *Gate) bool {
 	return true
 }
 func (q *nextTurns) receipt(id string) string { return q.receipts[id] }
+
+// A signed direct continuation has no retryable payload. Persist only its
+// operation fence before IPC. On restart, an interrupted observation is unknown.
+func (q *nextTurns) submitCompleted(s *Gate, ev event) string {
+	if q.frozen || !queueAllowed(s) || q.started != "" || q.receipts[ev.ID] != "" ||
+		len(q.receipts) >= 4096 || ev.Expires <= time.Now().UnixMilli() || ev.QueueAccess != s.rights() {
+		return "notSent"
+	}
+	if t := q.entries[ev.QueueKey]; t != nil && t.public.State == "queued" {
+		return "notSent"
+	}
+	q.receipts[ev.ID] = "unverified"
+	q.dirty = true
+	if !q.checkpoint(s) {
+		return "notSent"
+	}
+	state := s.call(ev).Status
+	switch state {
+	case "queued", "started":
+		if state == "queued" {
+			state = "accepted"
+		}
+		q.started = ev.ID
+		q.arm(s)
+	case "notSent", "expired", "failed", "completed":
+	default:
+		state = "unverified"
+	}
+	q.receipts[ev.ID] = state
+	q.dirty = true
+	q.checkpoint(s)
+	return state
+}
 func (t *queuedTurn) rotate(state string) {
 	t.public.State = state
 	t.public.Revision = pair.Random(16)
@@ -77,9 +110,9 @@ func (q *nextTurns) suspend(t *queuedTurn) {
 }
 func (q *nextTurns) pause(s *Gate, revoke bool) {
 	// Only a confirmed native handoff may still have an unconsumed submission.
-	if q.started != "" && q.receipts[q.started] == "queued" {
+	if q.started != "" && (q.receipts[q.started] == "queued" || q.receipts[q.started] == "accepted") {
 		state := s.call(event{Background: true, Op: "queueAbort", ID: q.started}).Status
-		if state != "paused" {
+		if state != "paused" && state != "notSent" {
 			state = "unverified"
 		}
 		q.dirty = true
@@ -250,9 +283,12 @@ func (q *nextTurns) poll(s *Gate) bool {
 	if q.started != "" {
 		state := s.call(event{Background: true, Op: "receipt", ID: q.started}).Status
 		if state == "queued" || state == "started" {
+			if state == "queued" && q.receipts[q.started] == "accepted" {
+				state = "accepted"
+			}
 			q.receipts[q.started] = state
 		} else {
-			if state != "completed" && state != "failed" && state != "paused" {
+			if state != "completed" && state != "failed" && state != "paused" && state != "notSent" {
 				state = "unverified"
 			}
 			q.dirty = true

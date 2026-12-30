@@ -63,7 +63,7 @@ func saveOutbox(s *Gate, q *nextTurns) error {
 	now := time.Now()
 	data := outbox{At: now.UnixMilli(), Pending: make(map[string]savedTurn), Receipts: make(map[string]string)}
 	for id, state := range q.receipts {
-		if state == "started" || state == "queued" {
+		if state == "accepted" || state == "started" || state == "queued" {
 			state = "unverified"
 		}
 		data.Receipts[id] = state

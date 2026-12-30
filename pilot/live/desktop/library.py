@@ -12,7 +12,27 @@ TEST=None
 LINK=re.compile(r'(!?)\[([^\]\n]{0,180})\]\(<?([^\n)]+?)>?\)')
 def token():return secrets.token_hex(16)
 def millis():return int(time.time()*1000)
+def without_annotations(text):
+    """Drop opaque Codex annotations before parsing Markdown, including truncated blocks."""
+    if not isinstance(text,str) or not any(c in text for c in "\ue200\ue201\ue202"):
+        return text
+    out=[]
+    depth=start=0
+    for m in re.finditer(r"[\ue200-\ue202]",text):
+        c=m[0]
+        if not depth:
+            if c=="\ue201":return ""  # orphan end, possibly a truncated prefix
+            out.append(text[start:m.start()])
+            depth=1
+        elif c=="\ue200":depth+=1
+        elif c=="\ue201":
+            depth-=1
+            start=m.end()
+    if not depth:out.append(text[start:])
+    return "".join(out)
+
 def redact_code(text):
+    text=without_annotations(text)
     return re.sub(r'(?s)```.*?(?:```|\Z)','〔代码〕',text)
 
 def clean(t,limit):
@@ -27,15 +47,36 @@ def scrub(t):
 NEXT = re.compile(r'^(?:(?:我建议|建议)?(?:接下来|下一步|后续建议)|我建议|建议[：:]|Next steps?\b|I recommend\b|Recommendation:)',re.I)
 HEADING = re.compile(r'(?:下一步(?:建议)?|接下来|后续建议|建议|Next steps?|Recommendation)[：:]?',re.I)
 
+# Only a quoted prompt immediately following an explicit handoff is a draft.
+# Never use ordinary quotations, file contents or the desktop composer's text.
+HANDOFF=re.compile(
+    r"(?:你可以|可以|请)(?:直接)?(?:将|把)(?:下面|以下)(?:这|的)?(?:一)?(?:句(?:话)?|段(?:话|文字|提示词)?|提示词)"
+    r"(?:发给|发送给|发到|发送到|粘贴到)(?:另一个|对应的|新的|原|其他)?(?:开发|工作|Codex)?会话[。:：]?"
+    r"|(?:you can |please )?(?:send|paste) (?:this|the following)(?: message| prompt)? "
+    r"(?:to|into) (?:the |your )?(?:development |codex )?(?:chat|thread|session)[.:]?",re.I)
+
+def quoted_prompt(lines,start):
+    parts=[]
+    for line in lines[start:]:
+        if not line.startswith(">"):break
+        part=line[1:].strip()
+        if not part or part.startswith(">") or "〔" in part:return ""
+        parts.append(part)
+    value=" ".join(parts)
+    return value if 2<=len(value)<=320 and not value.endswith(("：",":")) else ""
+
 def suggestion(text):
     # Only quote an explicit next step from this turn, even beyond the display excerpt.
     lines = [re.sub(r'^(?:[-*•]|\d+[.)、])\s*', '', line.strip(' #\t'))
              for line in clean(text,len(text)).splitlines() if line.strip()]
     for i in reversed(range(len(lines))):
         value = lines[i]
+        if HANDOFF.fullmatch(value):
+            return quoted_prompt(lines,i+1)
         if HEADING.fullmatch(value):
             if i+1 == len(lines):continue
             value = lines[i+1]
+            if value.startswith(">"):return quoted_prompt(lines,i+1)
         elif not NEXT.match(value):
             continue
         if 2 <= len(value) <= 320 and '〔' not in value and not value.endswith(('：',':')):
@@ -112,7 +153,7 @@ def tail(path,prior=None,*,updates=None):
         typ=event.get("type")
         if (typ=="agent_message" and not last and
                 event.get("phase") in (None,"commentary") and event.get("role","assistant")=="assistant"):
-            message=event.get("message")
+            message=without_annotations(event.get("message"))
             if progress and (updates is None or len(updates)>=80):continue
             try:instant(stamp)
             except (ValueError,TypeError,AttributeError,OverflowError,OSError):continue
@@ -579,7 +620,8 @@ class Library:
                 if tid==TEST and info[-1]=="turn_aborted":
                     output="上轮已中断。此前结果 · "+output
                     document=("",{})
-                if old and (self.outputs.get(old)!=output or previous.get("Images")!=images or
+                proposed=suggestion(text)
+                if old and (previous.get("Suggestion")!=proposed or self.outputs.get(old)!=output or previous.get("Images")!=images or
                             self.documents.get(old)!=document or
                             previous.get("Videos")!=clips or previous.get("CanEdit")!=can_edit or
                             list(prior_files.items())!=list(files.items())):
@@ -594,7 +636,7 @@ class Library:
                 items[ref]=key
                 row=dict(revision=ref,threadRef=previous.get('threadRef') or token(),turnRef=previous.get('turnRef') or token(),
                     actionRef=previous.get('actionRef') or token(),Title=title,Project=project,
-                    Summary=detail[:104],Detail=detail[104:],Suggestion=suggestion(text),Images=images,Videos=clips,Ended=ended,
+                    Summary=detail[:104],Detail=detail[104:],Suggestion=proposed,Images=images,Videos=clips,Ended=ended,
                     CanEdit=can_edit,
                     Blocked="上次操作中断" if info[-1]!="task_complete" and tid!=TEST else "")
                 rows.append(row)

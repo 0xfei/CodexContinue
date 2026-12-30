@@ -1,0 +1,65 @@
+--- a/main.go
++++ b/main.go
+@@ -36,0 +37 @@
++	submitCompleted(*Gate, event) string
+@@ -124,0 +126 @@
++	pendingDone string
+@@ -195 +197 @@
+-			approved := s.call(event{Op: "compare", Value: code}).Status == "approved"
++			decision := s.call(event{Op: "compare", Value: code}).Status
+@@ -198 +200 @@
+-			if s.stopped || !approved || time.Now().Unix() >= s.invite.Expires {
++			if s.stopped || time.Now().Unix() >= s.invite.Expires || !s.enrollment.approve(decision) {
+@@ -317 +319,2 @@
+-	read.QueueScan = s.queues && access&accessContinue != 0 && (inputFeed || queueAction)
++	completedAction := s.queues && s.next != nil && q.Op != "read" && q.Command != nil && (q.Command.Kind == g.Text || q.Command.Kind == g.Continue)
++	read.QueueScan = s.queues && access&accessContinue != 0 && (inputFeed || queueAction || completedAction)
+@@ -401,0 +405,16 @@
++	// Bind both signature steps to the same local thread, turn, files and policy.
++	// The phone never supplies the destination of a desktop handoff.
++	doneKey := ""
++	if completedAction {
++		for _, c := range reply.Candidates {
++			if c.Done && c.Revision == a.Revision {
++				if doneKey != "" || len(c.Identity) != 64 {
++					return status("expired")
++				}
++				doneKey = c.Identity
++			}
++		}
++		if doneKey == "" {
++			return status("expired")
++		}
++	}
+@@ -509,0 +529 @@
++		s.pendingDone = doneKey
+@@ -514 +534 @@
+-	if a != s.pending || preview != s.offer.Preview || g.Check(time.Now(), live, s.offer, a, q.Signature) != nil {
++	if doneKey != s.pendingDone || a != s.pending || preview != s.offer.Preview || g.Check(time.Now(), live, s.offer, a, q.Signature) != nil {
+@@ -531,0 +552,4 @@
++	if completedAction {
++		ev.QueueKey, ev.QueueAccess, ev.Value = doneKey, access, "completed-1"
++		return status(s.next.submitCompleted(s, ev))
++	}
+--- a/remember.go
++++ b/remember.go
+@@ -51,0 +52 @@
++	access *int
+@@ -63,0 +65,14 @@
++}
++
++// Only the local Mac confirmation screen can issue this decision. A temporary
++// invitation has a nil enrollment. Never infer consent from a missing saved mask.
++func (e *enrollment) approve(decision string) bool {
++	if decision == "approved" {
++		return true
++	}
++	if runtime.GOOS != "darwin" || e == nil || decision != "approvedNative" {
++		return false
++	}
++	mask := accessView | accessContinue | accessDesktop | accessAuto
++	e.access = &mask
++	return true
+@@ -73 +88 @@
+-			Scope: e.scope, Host: key.NewNode(), Phone: s.candidate, Public: s.pub,
++			Access: e.access, Scope: e.scope, Host: key.NewNode(), Phone: s.candidate, Public: s.pub,

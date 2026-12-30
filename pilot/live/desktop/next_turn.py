@@ -71,6 +71,7 @@ class NativeQueue:
             except ERRORS:pass
         self.key=None
         ident,self.ident=self.ident,None
+        if ident and state=="paused" and self.direct:return self.bridge.not_sent(ident)
         if ident:self.bridge.record(ident,state)
         return state
 
@@ -89,6 +90,7 @@ class NativeQueue:
     def handoff(self,ev,info):
         if self.ident:return self.bridge.record(ev["ID"],"paused")
         self.ident=ev["ID"]
+        self.direct=ev.get("Value")=="completed-1"
         self.tid,self.path,cwd,self.turn,phase=info
         attempted=False
         try:

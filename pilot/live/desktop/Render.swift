@@ -44,17 +44,10 @@ private var previewExpanded=false
         precondition(client.home.frame.height==compact.height && client.current === test && client.home.frame.width==compact.width)
         try save("devices",client.home)
         test.remembered=true
-        client.selectTab(.permissions)
-        client.handle(test,"access","3")
-        precondition(test.access==3)
-        try save("access",client.home)
-        client.handle(test,"access","15")
-        precondition(test.access==15)
-        try save("access-enabled",client.home)
-        client.selectTab(.devices)
+        precondition(HomeTab.allCases == [.install, .devices])
+        client.render(.linked)
         try save("remembered",client.home)
         test.remembered=false
-        test.access=nil
         test.lastSeen=Date().addingTimeInterval(-180)
         client.render(.linked)
         try save("quiet",client.home)
@@ -65,7 +58,8 @@ private var previewExpanded=false
         try save("empty",client.home)
         client.selectTab(.install)
         precondition(client.home.frame.height==compact.height && client.tab == .install)
-        print("PASS installation · separate permissions and devices · inactive · refresh · end")
+        print("PASS installation and devices only · inactive · refresh · end")
+        test.mode="remember"
         client.pending=test
         client.handle(test,"qr","cc-live-4:"+preview)
         let w=client.panel!
@@ -74,13 +68,25 @@ private var previewExpanded=false
         client.handle(test,"compare","ABCDEF 1234")
         precondition(client.panel === w && client.comparing && w.frame==qrFrame,"QR \(qrFrame), compare \(w.frame)")
         try save("approve",w)
+        precondition(nativeAccessDisclosure.contains(useChinese ? "自动审批" : "automatic review"))
+        temporaryPair=true
+        client.show(.approve,"ABCDEF 1234",nil)
+        try save("approve-temporary",w)
+        temporaryPair=false
         previewExpanded=true
         client.show(.approve,"ABCDEF 1234",nil)
         previewExpanded=false
         precondition(client.panel === w)
         try save("more",w)
         let stableFrame=w.frame
-        client.show(.connecting,"",nil)
+        client.show(.approve,"ABCDEF 1234",nil)
+        let confirm=(w.contentViewController as! NSHostingController<FirstPairCard>).rootView.action
+        confirm(true)
+        confirm(true)
+        try test.input.fileHandleForWriting.close()
+        let decision=test.input.fileHandleForReading.readDataToEndOfFile()
+        precondition(decision == Data("allow-native\n".utf8) && !client.comparing)
+        print("PASS a single native grant after explicit confirmation")
         RunLoop.main.run(until:Date().addingTimeInterval(0.4))
         precondition(w.frame==stableFrame,"expected \(stableFrame), actual \(w.frame)")
         precondition(client.panel === w)

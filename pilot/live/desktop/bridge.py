@@ -1,4 +1,4 @@
-"""Use only the official local app-server. No queue, proxy, fork or writer takeover."""
+"""Use only the official local app-server. No proxy, fork or writer takeover."""
 import contextlib, os, queue, sqlite3, subprocess, sys, tempfile, types
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -45,6 +45,10 @@ class Bridge:
     def record(self,ident,status):
         self.db.execute('UPDATE claims SET state=? WHERE id=?',(status,ident))
         return status
+    def not_sent(self,ident):
+        # Keep the UUID spent. A fresh signature may target this unchanged result.
+        self.db.execute("UPDATE claims SET state='notSent',revision=NULL WHERE id=?",(ident,))
+        return "notSent"
     def stop(self):
         c,self.client=self.client,None
         if c:
@@ -101,7 +105,10 @@ class Bridge:
         while c is self.client:
             try:e=c.pending.pop(0) if c.pending else c.events.get_nowait()
             except queue.Empty:return
-            if e is None:return self.fail("Codex 连接中断，请核对原会话")
+            if e is None:
+                self.stop()
+                self.change("Codex 连接中断，请核对原会话")
+                return self.record(self.parent,"unverified")
             p=e.get("params") or {}
             if p.get("threadId")!=self.tid:continue
             if e.get("method")==RESOLVED and self.pending and self.pending["id"]==p.get("requestId"):
@@ -150,15 +157,22 @@ class Bridge:
 
     def start(self,ev,ref):
         queued=bool(ev.get("QueueKey"))
+        direct=not queued or ev.get("Value")=="completed-1"
+        def rejected(msg):
+            if not direct:return self.fail(msg)
+            self.stop()
+            self.change(msg)
+            return self.not_sent(ev["ID"])
         attempted=False
         self.parent=ev['ID']
         info,_=self.lib.items[ref]
         tid,path,cwd,last,phase=info
         self.tid,self.cwd=tid,cwd
-        if not last:return self.fail("此会话不可操作")
+        if not last:return rejected("此会话不可操作")
         try:
             c=self.client=self.connect(cwd)
             if queued and self.queue_busy(c,tid):
+                if direct:return rejected("会话忙，未发送")
                 self.stop()
                 return self.record(ev["ID"],"paused")
             loaded=c.call("thread/resume",threadId=tid,excludeTurns=True,sandbox="read-only",approvalPolicy="on-request")
@@ -166,13 +180,13 @@ class Bridge:
             if (t["id"]!=tid or t["status"]["type"]!="idle" or Path(loaded["cwd"]).resolve()!=cwd or
                 loaded["sandbox"].get("type")!="readOnly" or loaded["sandbox"].get("networkAccess") or
                 loaded["approvalPolicy"]!="on-request"):
-                return self.fail("会话或沙箱状态不符合预期，未发送")
+                return rejected("会话或沙箱状态不符合预期，未发送")
             turns=c.call("thread/turns/list",threadId=tid,limit=1,sortDirection="desc",itemsView="notLoaded")["data"]
             expected="interrupted" if phase=='turn_aborted' and tid==TEST else "completed"
             if not turns or turns[0]["id"]!=last or turns[0]["status"]!=expected:
-                return self.fail("已有更新，未发送")
-            if path and tail(path)[0][0].get('turn_id')!=last:return self.fail("原会话已变化，未发送")
-            if millis()>=min(ev['Expires'],self.end):return self.fail("指令已过期，未发送")
+                return rejected("已有更新，未发送")
+            if path and tail(path)[0][0].get('turn_id')!=last:return rejected("原会话已变化，未发送")
+            if millis()>=min(ev['Expires'],self.end):return rejected("指令已过期，未发送")
             if queued:
                 # Re-check the original source immediately before the one submit.
                 latest=tail(path)[0]
@@ -180,27 +194,30 @@ class Bridge:
                         latest[0].get("turn_id")!=last or
                         Path(t.get("path") or "").resolve()!=path or
                         millis()>=min(ev['Expires'],self.end)):
-                    return self.fail("原会话已变化，未发送")
+                    return rejected("原会话已变化，未发送")
             attempted=True
             if ev.get("Photo"):
                 self.turn=c.call("turn/start",threadId=tid,input=self.inputs(ev))["turn"]["id"]
             else:self.turn=c.start(tid,ev["Text"])
-            if not self.turn or self.turn==last:return self.fail("无法确认是否开始，请在电脑核对")
+            if not self.turn or self.turn==last:raise ValueError("invalid start receipt")
             self.change("原会话已开始")
             print("官方接口已返回同一会话的新轮次。",flush=True)
             return self.record(ev['ID'],"started")
         except (RuntimeError,OSError,TimeoutError,ValueError,KeyError,IndexError,TypeError) as err:
-            if queued:
-                self.stop()
-                if (not attempted and isinstance(err,RuntimeError) and err.args
-                        and err.args[0]=="thread/resume" and "active writer" in str(err)):
-                    return self.queue_handoff(ev,info)
-                self.change("未能确认提交，未自动重试" if attempted else "无法续接原会话，排队已暂停")
-                return self.record(ev["ID"],"unverified" if attempted else "paused")
-            if "active writer" in str(err):
-                self.blocked[ref]="桌面仍在使用此会话，仅可查看"
-                return self.fail("桌面仍持有会话，未发送")
-            return self.fail("未能确认提交，未自动重试，请在电脑核对")
+            self.stop()
+            if attempted:
+                self.change("未能确认提交，未自动重试")
+                return self.record(ev["ID"],"unverified")
+            if (isinstance(err,RuntimeError) and err.args and err.args[0]=="thread/resume"
+                    and "active writer" in str(err)):
+                if queued:
+                    result=self.queue_handoff(ev,info)
+                    if direct and result=="paused":return self.not_sent(ev["ID"])
+                    return result
+                return rejected("桌面仍持有会话，未发送")
+            if direct:return rejected("无法续接原会话，未发送")
+            self.change("无法续接原会话，排队已暂停")
+            return self.record(ev["ID"],"paused")
     def resolve(self,ev):
         c=self.client
         req=self.pending

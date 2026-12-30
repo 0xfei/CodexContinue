@@ -113,7 +113,8 @@ class DesktopBridge(Bridge):
         return candidates
 
     def queue_ready(self,ev,v):
-        return (not self.client and v["Phase"]=="feed" and ev["Kind"]=="text" and
+        return (not self.client and v["Phase"]=="feed" and
+                (ev["Kind"]=="text" or ev.get("Value")=="completed-1" and ev["Kind"]=="continue") and
                 self.queue_candidates(v).count(dict(Identity=ev["QueueKey"],
                     Revision=ev["Revision"],Done=True))==1)
 
@@ -182,6 +183,8 @@ class Session:
                 action=data.strip()
                 if action==b"allow" and self.stage=="compare":
                     self.decisions.put_nowait("allow")
+                elif action==b"allow-native" and self.stage=="compare" and self.mode=="remember":
+                    self.decisions.put_nowait("allow-native")
                 elif (self.control is not None and self.stage in ("active","restored") and
                       action.startswith(b"access ") and action[7:].isdigit() and len(action)<=9):
                     os.write(self.control,action[7:]+b"\n")
@@ -217,6 +220,9 @@ class Session:
             self.notify("compare",event["Value"])
             try:answer=self.decisions.get(timeout=118)
             except queue.Empty:answer="cancel"
+            if answer=="allow-native" and self.mode=="remember" and not self.cancelled.is_set():
+                self.stage="approved"
+                return dict(Status="approvedNative")
             if answer=="allow" and not self.cancelled.is_set():
                 self.stage="approved"
                 return dict(Status="approved")

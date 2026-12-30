@@ -67,7 +67,7 @@ private struct FirstPairCard: View {
 
   private var disclosure: some View {
     VStack(alignment: .leading, spacing: 12) {
-      row("list.bullet", (temporaryPair ? ui("本次连接最长 30 分钟。", "For up to 30 minutes, ") : ui("长期授权，登录后自动恢复，直至撤销或卸载。", "Access resumes at login until revoked or uninstalled. ")) + ui("iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，可向支持的会话发送文字和图片、追加需求。", "This iPhone can see your Mac’s name, usage, progress, results and media previews from the last 24 hours. It can download documents, original photos, audio, video and files linked via HTTPS in results, and send text, images and follow-ups to supported threads."), primary: true)
+      row("list.bullet", (temporaryPair ? ui("本次连接最长 30 分钟。iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，可向支持的会话发送文字和图片、追加需求。", "For up to 30 minutes, this iPhone can see your Mac’s name, usage, progress, results and media previews from the last 24 hours. It can download documents, original photos, audio, video and files linked via HTTPS in results, and send text, images and follow-ups to supported threads.") : nativeAccessDisclosure), primary: true)
       // Only the integrated status-only build with offline caching and a
       // standalone revoke action may present the full v0.2.0 disclosure.
       #if STATUS_CACHE_V2
@@ -270,6 +270,12 @@ private enum Login {
 private let useChinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
 private func ui(_ zh: String, _ en: String) -> String { useChinese ? zh : en }
 
+// Always visible alongside the code, before the user chooses Allow connection.
+private var nativeAccessDisclosure:String {
+    ui("长期授权，直至撤销或卸载。iPhone 可查看 Mac 名称、用量和近一天的进展，下载成果，向支持的会话发送图文、继续任务或追加需求。Codex 沿用原会话的自动审批设置，可能直接修改项目文件。",
+       "Until revoked or uninstalled, this iPhone can see your Mac’s name, usage and the last 24 hours of progress, download results and send text or images to resume or update supported threads. Codex uses existing automatic review settings and may edit project files.")
+}
+
 // Compiled with the same SwiftUI cards as the live phone pilot.
 private final class Channel {
     static let executable=bundle.bundleURL.appendingPathComponent("Contents/Helpers/Service")
@@ -280,9 +286,6 @@ private final class Channel {
     // Per grant, unrelated to the verification code, keys or phone identity.
     var label: String
     var remembered=false
-    var access:Int?
-    var savingAccess=false
-    var accessError=false
     var mode="temporary"
     static func storage(_ action:String)->String? {
         let p=Process(), out=Pipe()
@@ -360,45 +363,6 @@ private enum HomeState: String,CaseIterable {
     }
 }
 
-private struct AccessPanel: View {
-    let device:Channel
-    let mask:Int
-    @State private var confirm=0
-    private func save(_ next:Int) {
-        guard !device.stopped,device.access==mask,!device.savingAccess else {return}
-        device.savingAccess=true
-        device.accessError=false
-        device.send("access \(next)")
-    }
-    private func option(_ bit:Int,_ label:String)->some View {
-        Toggle(label,isOn:Binding(get:{ mask & bit != 0 },set:{ enabled in
-            if enabled && bit>=4 {confirm=bit;return}
-            save(enabled ? mask | bit : (bit==1 ? 0 : mask & ~(bit==4 ? 12 : bit)))
-        }))
-        .disabled(device.savingAccess || device.stopped || (bit>1 && mask & 1==0) || (bit==8 && mask & 4==0))
-    }
-    var body:some View {
-        VStack(alignment:.leading,spacing:7) {
-            option(1,ui("查看会话和成果","View sessions and results"))
-            option(2,ui("继续已完成的会话","Continue completed sessions"))
-            option(4,ui("向进行中的开发会话插入需求","Send follow-ups to active development sessions"))
-            option(8,ui("允许沿用原会话的自动审批设置","Allow the session’s existing automatic reviews"))
-            if device.accessError {
-                Text(ui("未保存，原权限仍然有效。","Couldn’t save. Previous access still applies.")).foregroundStyle(.red)
-            }
-        }.font(.system(size:12)).toggleStyle(.checkbox)
-        .alert(confirm==8 ? ui("允许沿用自动审批？","Allow automatic review?") : ui("允许插入开发需求？","Allow development follow-ups?"),
-               isPresented:Binding(get:{confirm != 0},set:{if !$0 {confirm=0}}),presenting:confirm==0 ? nil : confirm) { bit in
-            Button(ui("取消","Cancel"),role:.cancel){}
-            Button(ui("允许","Allow")){save(mask | bit)}
-        } message: { bit in
-            Text(bit==8
-                ? ui("这台 iPhone 发来的需求可能由 Codex 自动审核并执行，不再逐次询问你。不会更改原会话的审批设置。","Codex may review and run this iPhone’s requests without asking you each time. The session’s approval settings won’t change.")
-                : ui("这台 iPhone 可向支持的进行中会话追加需求。Codex 将沿用原权限，可能修改项目文件和临时文件。","This iPhone can add instructions to supported active sessions. Codex may edit project and temporary files using the session’s existing permissions."))
-        }
-    }
-}
-
 private struct DevicePanel: View {
     let channel: Channel?
     let now: Date
@@ -445,11 +409,10 @@ private struct DevicePanel: View {
 }
 
 private enum HomeTab: Int, CaseIterable {
-    case install, permissions, devices
+    case install, devices
     var label:String {
         switch self {
         case .install:return ui("安装管理","Installation")
-        case .permissions:return ui("授权选项","Permissions")
         case .devices:return ui("已授权设备","Authorized devices")
         }
     }
@@ -481,26 +444,6 @@ private struct Home:View {
         }
     }
 
-    @ViewBuilder private var permissions:some View {
-        if let device=channel,device.remembered {
-            if let mask=device.access {
-                VStack(alignment:.leading,spacing:10) {
-                    Text("iPhone · " + device.label).font(.system(size:13,weight:.semibold))
-                    AccessPanel(device:device,mask:mask)
-                        .padding(14).frame(maxWidth:.infinity,alignment:.leading)
-                        .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:12))
-                        .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.primary.opacity(0.07)))
-                }
-            } else {
-                Text(ui("连接服务后可管理授权。","Permissions are available when the service connects.")).foregroundStyle(.secondary)
-            }
-        } else {
-            Text(channel==nil ? ui("连接 iPhone 后，可在这里管理授权。","Connect your iPhone to manage permissions here.") :
-                 ui("临时连接使用扫码时确认的权限。","Temporary connections use the permissions confirmed during pairing."))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-    }
-
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:14) {
@@ -519,7 +462,6 @@ private struct Home:View {
             Group {
                 switch tab {
                 case .install:installation
-                case .permissions:permissions
                 case .devices:
                     TimelineView(.periodic(from:.now,by:1)) { tick in
                         DevicePanel(channel:channel,now:tick.date,revoke:revoke)
@@ -712,16 +654,6 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
     func handle(_ channel:Channel,_ stage:String,_ value:String) {
         guard !tearingDown else {return}
         if current===channel {
-            if stage=="access" && channel.remembered {
-                channel.savingAccess=false
-                channel.accessError=true
-                if let mask=Int(value), (0...15).contains(mask) {
-                    channel.access=mask
-                    channel.accessError=false
-                }
-                if tab == .permissions {render(state,resize:true)}
-                return
-            }
             if stage=="restored" {backoff=2;render(.linked);return}
             if stage=="failed" && channel.remembered {render(.failed);return}
             if stage=="remembered" {channel.lastSeen=Date();return}
@@ -833,13 +765,15 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         let first=panel == nil
         let w=panel ?? pairWindow()
         w.delegate=self
-        var card=FirstPairCard(step:step,value:value,qr:image,action:{ [weak self] allow in
+        var card=FirstPairCard(step:step,value:value,qr:image,action:{ [weak self,weak channel=pending] allow in
             guard let self else {return}
             if step == .active {self.hidePanel()}
-            else if step == .approve && allow && self.comparing {
+            else if step == .approve {
+                guard self.comparing,let channel,self.pending === channel else {return}
+                guard allow else {self.endPair();return}
                 self.comparing=false
                 self.show(.connecting,"",nil)
-                self.pending?.send("allow")
+                channel.send(channel.mode=="remember" ? "allow-native" : "allow")
             } else {self.endPair()}
         })
         card.resize={ [weak w] size in

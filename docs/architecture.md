@@ -16,7 +16,7 @@ Linux queries Codex App Server over private stdio. The controller fetches tasks 
 
 ## Mac
 
-Mac 0.1.0（构建 13）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.1.0（构建 14）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
@@ -24,27 +24,33 @@ Mac 0.1.0（构建 13）使用 `cc-live-4`。安装包包含 Swift 界面、内�
 | 发起配对 | 本机生成临时邀请。手机扫码后两端显示确认码，用户主动允许才可领取。首次读取即使遇到索引故障也可完成核码连接 | [本地服务](../pilot/live/desktop/service.py) · [协议](../pilot/live/wire/wire.go) |
 | 获取进展 | 读取当前用户支持的、未归档的桌面记录，按轮次组织进展与成果。没有明确正文的完成项不支持发送 | [读取和媒体索引](../pilot/live/desktop/library.py) |
 | 预览 | 按当前授权的引用读取。图片缩放和视频分段在 Mac 完成，兼容手机可请求原文件分块或受支持的 HTTPS 链接 | [图片](../pilot/live/Media.swift) · [视频](../pilot/live/Clip.swift) |
-| 发送 | 由设备签署挑战。核验授权、动作、目标与期限。在本机恢复空闲原会话，确认轮次未变化并检查只读沙箱后请求开始下一轮 | [通信](../pilot/live/mac/main.go) · [动作检查](../internal/guidance/guard.go) · [桥接](../pilot/live/desktop/bridge.py) |
+| 发送 | 由设备签署挑战。核验授权、动作、目标与期限。空闲会话在只读沙箱复核后续接。桌面仍持有已完成的会话时，按原权限和轮次尝试[交给原宿主](../pilot/live/desktop/native.patch) | [通信](../pilot/live/mac/main.go) · [动作检查](../internal/guidance/guard.go) · [桥接](../pilot/live/desktop/bridge.py) |
 | 回执 | 通过同一线程的新轮次结束事件确认完成。传输成功不代表执行完成。断线后请先回电脑核对，不自动重发 | [App Server 客户端](../pilot/live/desktop/live_client.py) |
 | 撤销 | 停止当前通道和待处理邀请。撤销不能回滚已送达的任务 | [窗口和进程生命周期](../pilot/live/desktop/Desktop.swift) |
 
 ### 已完成成果预览 / Formatted results
 
-已授权的兼容手机可在 `files` 请求中设置 `Rich=true`。[Mac 网关](../pilot/live/desktop/rich.patch)将请求转为 `markdown-1`，[服务](../pilot/live/desktop/bridge.py)返回 Markdown、附件列表和链接引用。原请求仍返回文件列表。完整网页地址由手机按引用另行请求，Mac 不预取网页。成果版本变化后旧引用失效。
+已授权的兼容手机可在 `files` 请求中设置 `Rich=true`。[Mac 网关](../pilot/live/desktop/rich.patch)将请求转为 `markdown-1`，[服务](../pilot/live/desktop/bridge.py)返回 Markdown、附件列表和链接引用。原请求仍返回文件列表。明确标为下一步的引用可作为建议草稿。Mac 会过滤内部可视化标记，不读取桌面输入框的灰色占位提示。完整网页地址由手机按引用另行请求，Mac 不预取网页。成果版本变化后旧引用失效。
 
 A paired phone with view access can request rich text for a completed result. The Mac preserves headings, emphasis, tables and attachment positions. The phone can resolve an HTTPS link separately while the result is current. Older clients still receive the original file list.
 
 ### 长期配对与原生直连 / Pairing and direct follow-ups
 
-[长期授权](../pilot/live/mac/remember.go)通过设备签名恢复。Mac 用[钥匙串](../internal/livegrant/keychain_darwin.go)保存授权材料，独立本机标记区分安装。临时配对不保留。每次恢复后先刷新状态，旧挑战失效。
+[长期授权](../pilot/live/mac/remember.go)通过设备签名恢复。Mac 用[钥匙串](../internal/livegrant/keychain_darwin.go)保存授权材料，独立本机标记区分安装。在 Mac 核码确认新增长期配对时，一次授予查看、续接、向开发会话追加需求和沿用原自动审批设置的权限。已有授权按保存的范围恢复。临时配对不保留。每次恢复后先刷新状态，旧挑战失效。
 
 [原生直连](../pilot/live/mac/desktop_darwin.go)只尝试当前用户已有的本机服务。提交前复核原进程、线程、工作目录、权限配置、轮次和设备签名。无法确认、原服务独占或权限不受支持时保持锁定。只发送一次带有 `expectedTurnId` 的 `turn/steer`。不接管会话，不排入下一轮。回执 `accepted` 仅表示原宿主已接收。
 
-The Mac stores the grant in Keychain and verifies device proof on reconnect. Direct follow-ups require separate permission and an accessible original App Server. The host rechecks the active turn and submits once. An accepted receipt confirms delivery only. No hooks or MCP plugin are installed.
+The Mac stores the grant in Keychain and verifies device proof on reconnect. New persistent pairings authorize viewing, continuing completed threads, sending to active development threads and reusing the original automatic review settings in one confirmation. Existing grants keep their saved scope. Direct follow-ups require an accessible original App Server. The host rechecks the active turn and submits once. An accepted receipt confirms delivery only. No hooks or MCP plugin are installed.
+
+### 已完成会话续接 / Completed threads
+
+桌面仍持有原会话时，Mac 复核授权和最后一轮，再通过[原生队列](../pilot/live/desktop/next_turn.py)提交一次。此路径的 `accepted` 表示已接收，`started` 表示已开始，`completed` 表示已完成。`notSent` 可在核对后手动再发，`unverified` 需先检查原会话。Mac 不自动重发。
+
+If the desktop still owns the completed thread, the Mac checks access and the last turn before submitting once. On this path, `accepted` confirms receipt, `started` confirms a new turn and `completed` confirms completion. After `notSent`, the user can submit again. Check the original thread after `unverified`. There is no automatic retry.
 
 ### 排队到下一轮 / Queue for the next turn
 
-长期配对的手机协商 `queue-1`，签名后可排队、替换或取消。[本机队列](../pilot/live/mac/queue_darwin.go)在[加密保存](../pilot/live/mac/outbox_darwin.go)后才确认。当前轮正常完成后，Mac 在原操作期限内复核绑定、权限和轮次，再尝试一次。已交接但结果不明时不会重发。原宿主仍占用线程时，[原生队列](../pilot/live/desktop/next_turn.py)需要开发会话授权，自动审核还需单独许可。最后检查与提交之间可能有其他写入，请避免同时在桌面提交。
+长期配对的手机协商 `queue-1`，签名后可排队、替换或取消。[本机队列](../pilot/live/mac/queue_darwin.go)在[加密保存](../pilot/live/mac/outbox_darwin.go)后才确认。当前轮正常完成后，Mac 在原操作期限内复核绑定、权限和轮次，再尝试一次。已交接但结果不明时不会重发。原宿主仍占用线程时，[原生队列](../pilot/live/desktop/next_turn.py)需要开发会话授权，使用自动审核时还需具备沿用原设置的权限。最后检查与提交之间可能有其他写入，请避免同时在桌面提交。
 
 Queueing is explicit. The Mac checks the signed action, stores it locally and waits for normal completion. It rechecks the thread and permissions before handoff within the original time limit. An active desktop owner requires development access and, when applicable, consent to reuse automatic review. A desktop submission can still race the final check. An uncertain handoff is never retried automatically.
 

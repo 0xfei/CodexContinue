@@ -78,6 +78,7 @@ class DesktopBridge(base.DesktopBridge):
             result=super()._event(ev)
             if self.sent and not self.passed:
                 # A guard stopped the only attempted write before IPC.
+                if ev.get("Value")=="completed-1":return dict(Status=self.not_sent(ev["ID"]))
                 return dict(Status=self.record(ev["ID"],"paused"))
             return result
         finally:

@@ -103,15 +103,24 @@ def main():
             (project/"sample.png").write_bytes(b"fixture")
             url="https://example.org/review?ref=private"
             body=f"### Result\n**Ready** [Review]({url})\n![Image](sample.png)\n|A|B|\n|---|---|\n|1|2|"
+            draft="请检查文档中的示例。"
+            body+="\n**你可以直接将下面这句话发给开发会话。**\n\n> "+draft
+            body+="\n\n\ue200visualize\ue202{path: hidden.png}\ue201"
             with log.open("a") as out:
                 print(json.dumps(dict(type="event_msg",timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     payload=dict(type="task_complete",turn_id="fixture",last_agent_message=body))),file=out)
             bridge.lib.refresh(True)
-            ref=request()["View"]["Rows"][0]["revision"]
+            row=request()["View"]["Rows"][0]
+            assert row["Suggestion"]==draft
+            assert library.suggestion("历史消息\n> "+draft)==""
+            assert library.suggestion("下一步：\n> 查看 /Users/example/private")==""
+            ref=row["revision"]
             files=json.loads(request("files",ID=ref)["Body"])
             doc=json.loads(request("files",ID=ref,Value="markdown-1")["Body"])
             assert [f["Name"] for f in files]==["sample.png"] and doc["Files"]==files
             md=doc["Markdown"]
+            assert all(x not in md for x in ("visualize","hidden.png","\ue200","\ue201","\ue202"))
+            print("PASS explicit handoff suggestion and hidden annotations")
             assert "### Result\n**Ready**" in md and md.index("ct-file:"+files[0]["ID"])<md.index("|---|---|")
             link,=doc["Links"]
             assert "ct-web://"+link in md and "ref=private" not in md
