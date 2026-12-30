@@ -28,6 +28,29 @@
   <sub>iPhone 模拟器 · 示例数据 / iOS Simulator · Sample data</sub>
 </p>
 
+<p align="center">
+  <a href="docs/images/iphone-devices-en.png"><img src="docs/images/iphone-devices-en.png" width="21%" align="middle" alt="iPhone · Devices and remaining quota"></a>
+  &nbsp;
+  <a href="docs/images/iphone-tasks-en.png"><img src="docs/images/iphone-tasks-en.png" width="21%" align="middle" alt="iPhone · Active tasks and suggested follow-ups"></a>
+  &nbsp;
+  <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="47%" align="middle" alt="Mac · 已授权设备、上次通信和授权到期时间 / Authorized devices, last activity and expiry"></a>
+  <br>
+  <sub>iPhone 英文版模拟器 · Mac 开发版 / English iOS Simulator · Mac development build</sub>
+</p>
+
+**已授权设备 · Authorized devices**　Mac 点击最右侧的「已授权设备」。Linux 在同一用户的另一个终端查看。<br>
+On Mac, click **已授权设备** on the right. On Linux, run this in a second terminal as the same user.
+
+```console
+$ ./codetinue status
+已授权设备  1 台
+iPhone · 7C3A    近期活跃
+上次通信  8 秒前    授权至  15:42
+权限      只读
+```
+
+<sub>开发版预览，当前下载包尚未包含设备详情。编号仅用于本次授权。 / Preview only. Current downloads lack these details. The short ID lasts for one grant.</sub>
+
 <a id="zh"></a>
 
 ## 安装与使用 · [English](#en)
