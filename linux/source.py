@@ -5,7 +5,7 @@ dest = pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else base / "dist/linux"
 out = dest / "CodeTinue-0.3.0-linux.2-source.zip"
 out.parent.mkdir(parents=True,exist_ok=True)
 sources = """
-go.mod go.sum linux/main_linux.go linux/feed_linux.go linux/rpc_linux.go
+LICENSE go.mod go.sum linux/main_linux.go linux/feed_linux.go linux/rpc_linux.go
 linux/feed_linux_test.go linux/live_linux_test.go linux/README.md linux/build.sh
 linux/source.py linux/tests/README.md linux/tests/stage.sh linux/tests/lab.py
 internal/guidance/guard.go internal/pair/wire.go internal/link/link.go

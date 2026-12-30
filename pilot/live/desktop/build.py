@@ -18,6 +18,7 @@ def build(tmp,out,python_src):
     resources=contents/"Resources"
     main=contents/"MacOS/CodeTinue"
     for folder in (helpers,resources,main.parent):folder.mkdir(parents=True)
+    shutil.copyfile(ROOT/"LICENSE",resources/"LICENSE")
     for name in ("library.py","bridge.py","service.py","live_client.py"):
         shutil.copyfile(HERE/name,resources/name)
     sys.path.insert(0,str(HERE))

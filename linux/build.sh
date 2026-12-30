@@ -29,6 +29,7 @@ for arch do
   export GOFLAGS
   go build -mod=readonly -buildvcs=false -trimpath -ldflags='-s -w' -o "$dest/codetinue-host" ./pilot/live/mac
   python3 -IB scripts/notices.py --target ./pilot/live/mac "$dest/codetinue-host" >> "$dest/THIRD-PARTY-NOTICES.txt"
+  cp LICENSE "$dest/LICENSE"
   cp linux/README.md "$dest/README.md"
   python3 -IB - "$tmp" "$name" "$out" <<'PY'
 import gzip, hashlib, pathlib, sys, tarfile
