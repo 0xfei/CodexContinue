@@ -15,7 +15,8 @@
   <a href="#zh">简体中文</a> · <a href="#en">English</a> ·
   <a href="https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip">Mac 下载 / Download</a> ·
   <a href="docs/linux.md">Linux 下载 / Downloads</a><br>
-  <strong>iPhone</strong> 仅限测试，暂无公开下载 · Testing only, no public download yet
+  <strong>iPhone</strong> 版计划近期上架 App Store，下载链接将在这里公布。<br>
+  We plan to launch the iPhone app on the App Store soon. The download link will appear here.
 </p>
 
 <p align="center">
@@ -30,6 +31,16 @@
 </p>
 
 <a id="zh"></a>
+
+## 为什么选 CodeTinue？
+
+**手机端通常不需要翻墙。** iPhone 连接你的 Mac 或 Linux 服务器，建立连接时需能访问中继服务。电脑仍需能正常使用 Codex。
+
+相比 ChatGPT 和 Codex Remote，CodeTinue 更专注于帮你在手机上快速看完最新成果、决定下一步。
+
+- **只看最新成果。** 进行中的任务单独显示，「最近完成」只列出每个会话的最新一轮成果，无需同步或翻阅完整聊天记录。
+- **按需预览。** 长文先看摘要，点开读正文。Mac 上的图片按需缩放，视频分段加载，节省手机流量。Linux 目前提供文字成果。
+- **跨网连接。** 连接建立后自动尝试直连，无法直连时走中继。切换 Wi‑Fi 和蜂窝网络后若同步超时，可点「重试」重新同步。
 
 ## 快速开始
 
@@ -63,6 +74,14 @@ Linux 默认只读。要发消息，请在配对命令末尾加 `--allow-send`�
 ---
 
 <a id="en"></a>
+
+## Why CodeTinue?
+
+If you use ChatGPT or Codex Remote, CodeTinue gives you a focused way to catch up on the latest results and decide what to do next.
+
+- **See what just finished.** Active tasks stay separate. Recently completed tasks show the latest result per thread. No need to sync or scroll through the entire conversation.
+- **Load only what you need.** Tap a summary to read the full text. Macs resize images on demand and load videos in segments to save mobile data. Linux currently supports text results.
+- **Stay connected across networks.** Once connected, CodeTinue tries a direct connection and uses a relay when needed. If a sync times out after switching between Wi-Fi and cellular, tap **Retry** to sync again.
 
 ## Quick start
 
