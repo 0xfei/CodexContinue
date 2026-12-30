@@ -1,90 +1,133 @@
 # CodeTinue
 
-[简体中文](#zh) · [English](#en) · [Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2)
+**用 iPhone 远程管理 Codex 会话，支持 Mac 和 Linux 服务器。**
+
+Manage Codex sessions on your Mac or Linux server from your iPhone.
+
+[简体中文](#zh) · [English](#en) · [Mac 下载 / Mac download](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip) · [Linux 下载 / Linux downloads](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2)
 
 <a id="zh"></a>
-## 在 iPhone 上继续 Mac 或 Linux 上的 Codex 会话
 
-离开电脑后，在 iPhone 上查看任务进展、阅读已完成的回答，给可继续的原会话发送消息。Codex 在你的 Mac 或 Linux 服务器上运行。Mac 还支持图片和视频预览。
+## 扫码连接，随时跟进
 
-**先确认手机版本。** 需要单独安装支持 `cc-live-4` 的 CodeTinue iPhone App。本仓库只提供电脑端，未提供 iPhone 下载或 Android APK。旧只读客户端不能连接新版，原有授权不会自动增加权限。
+CodeTinue 的目标是让远程跟进 Codex 任务像回一条消息一样简单。离开电脑前，扫码配对。在授权有效期内，拿起 iPhone 就能**看进度、读成果、给原会话发消息**，不用复制对话，也不用在手机上打开终端。
 
-### Linux 服务器
+Codex 始终在原来的 Mac 或 Linux 服务器上运行。回到电脑，打开同一会话就能看到后续进展。
 
-[下载安装包和校验文件，查看 SSH 配对步骤](docs/linux.md#zh)。支持 x86-64 和 ARM64。使用已登录 Codex CLI 的普通用户，无需 Mac、桌面环境或开发工具。解压后运行以下命令，替换为自己的项目目录。
+### 你的 Codex 在哪里运行？
+
+| 设备 | 下载预发布版 | 手机上能做什么 |
+| --- | --- | --- |
+| **Mac** · Apple 芯片，macOS 26+ | [已签名并公证的 ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip) · [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256) | 查看各项目的进度、文字成果和用量，预览图片与视频，向可继续的会话发送消息 |
+| **Linux** · x86-64 或 ARM64 | [按架构下载并校验](docs/linux.md) | 查看指定项目的进度、历史和文字成果。默认只读，可在配对时开启发送 |
+
+手机需另行安装支持 `cc-live-4` 的 **CodeTinue iPhone App**。本仓库提供 Mac 和 Linux 客户端，使用预编译包无需安装开发工具。
+
+### 连接 Mac
+
+1. 确认已登录 Codex 桌面客户端。解压下载的 ZIP，将 **CodeTinue.app** 拖入「应用程序」，打开并点「安装」。
+2. 用 iPhone 上的 CodeTinue 扫码。确认是自己发起的请求、两端确认码一致，再在 Mac 点「允许连接」。
+
+Mac 会共享当前用户所有受支持项目的会话，暂不支持只选一个项目。点菜单栏的蜜蜂可重新打开窗口。点「安装」重新扫码，点「卸载」撤销当前连接和邀请。
+
+### 连接 Linux 服务器
+
+无需 Mac 或图形桌面。通过 SSH 登录运行 Codex CLI 的普通用户账户，确认 Codex 已登录。按[安装指南](docs/linux.md#commands)校验并解压后，在解压目录运行下列命令，换成你的项目路径。
 
 ```sh
 ./codetinue pair --project "$HOME/my-project"
 ```
 
-第 2 构建可在授权有效期内从临时读取故障恢复。升级请先停止旧进程，将整包解压到新目录，再重新配对。
+用 iPhone 扫码，核对两端完整确认码，再在终端输入后四位。保持终端运行。按 `Ctrl+C` 停止共享。
 
-扫码后核对完整确认码，在终端输入后四位。默认只读。仅在没有其他写入者的可信项目上加 `--allow-send` 开启文字指导。前台共享最长 30 分钟，按 Ctrl+C 停止。已在 x86-64 上模拟手机联调，ARM64 和真机跨网仍待实测。
+**需要从手机发送消息？** 确认项目可信且没有其他客户端同时写入，再用下方命令配对。如果已有只读连接，请先停止共享。
 
-### Mac 安装与连接
+```sh
+./codetinue pair --project "$HOME/my-project" --allow-send
+```
 
-**0.3.0 第 3 构建** · [SHA-256 校验文件](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256)
+### 在手机上继续工作
 
-单条会话损坏时，其他会话仍可查看。任务索引暂时不可用时，Mac 会暂停发送，保留有效连接。索引恢复后，手机下次读取即可刷新，无需在授权期内重新扫码。
+比如，你让 Codex 跑测试，离开工位后在手机上看到两项失败。等本轮结束，打开可发送消息的原会话，直接追问。
 
-**升级前**，请结束当前共享并退出旧应用，用解压后的完整应用替换原文件。若装过只读插件，请先在旧管理工具中撤销授权并停用旧插件。新应用不会替你关闭独立的旧服务。
+> 这两项测试失败的原因相同吗？先帮我定位问题，暂时不要改代码。
 
-1. 准备一台运行 macOS 26 或更高版本的 Apple 芯片 Mac，确保已登录 Codex 桌面客户端并能正常使用。
-2. [下载签名并经 Apple 公证的 Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip)（8.81 MiB）。解压，打开 **CodeTinue.app**，点 **安装**。也可先将完整应用拖入「应用程序」。无需终端、Python、Go 或 Xcode。
-3. 用 iPhone 上的 CodeTinue 扫描二维码。邀请两分钟内有效。核对两端确认码，只有在本人发起且号码一致时，才在 Mac 点 **允许连接**。请勿分享二维码或确认码。
-4. 从手机查看进度和成果。首次发送可选一条独立的已完成测试会话，输入「用一句话概括刚才的结果」，再回原会话核对。桌面正在使用的会话可能只能查看。
+下一轮的进度和结果会出现在原会话里，无需重新描述项目背景。
 
-连接成功后窗口会在 10 秒后收起。点菜单栏蜜蜂可重新打开。每次连接从服务启动起最长 30 分钟。点 **安装** 可重新扫码，点 **卸载** 撤销此版应用的全部连接与邀请。卸载保留应用文件和 Codex 会话，手机已有内容需另行清除。
+### 连接与隐私
 
-### Mac 工作原理与权限
+- 二维码有效期为 2 分钟。每次授权从服务启动起最长 30 分钟。手机可查看近 24 小时的受支持会话，进度随 Codex 记录的消息更新。
+- 只能给允许续接的空闲会话发送消息。请求使用原有 Codex 账户和额度，可能调用已配置的工具。断线后请先核对原会话，CodeTinue 不会自动重发。
+- 无需注册 CodeTinue 账户或自建中转服务。设备通过 Tailcat 加密通信，第三方目录和中继可能看到 IP 地址、时间和流量大小。文字和媒体可能含敏感信息，撤销授权不会清除手机已保存的内容。
 
-- Mac 从本地 Codex 索引和会话记录提取近 24 小时的进展、成果和用量。使用中的任务按已记录的进展更新，无法逐字直播。各项目都可能出现在列表中，暂不支持逐项目选择。
-- 图片和视频预览按需生成。文字和媒体可能包含敏感信息。请只授权可信设备。[查看数据范围](PRIVACY.md)
-- 两端通过 Tailcat 加密连接。CodeTinue 没有自建账号或云端同步服务。公共目录与中继可能看到 IP 地址、时间和流量大小。
-- 手机提交带签名的指令，Mac 核验设备、会话、轮次和成果版本，再通过本机 Codex App Server 继续原会话。使用现有 Codex 账户和额度。此版不提供通用远程审批或远程终端。
-
-[实现与源码索引](docs/architecture.md) · [自行构建](BUILD.md) · [Linux 安装与权限](docs/linux.md) · [安全说明](SECURITY.md)
+[数据与权限](PRIVACY.md) · [安全说明](SECURITY.md) · [工作原理](docs/architecture.md) · [从源码构建](BUILD.md) · [参与贡献](CONTRIBUTING.md)
 
 ---
 
 <a id="en"></a>
-## Continue a Codex conversation from your iPhone
 
-Follow progress, read completed replies and send follow-ups to eligible threads. Codex runs on your Mac or Linux server. Mac also supports image and video previews.
+## Pick up a Codex session from your phone
 
-**A separate CodeTinue iPhone app supporting `cc-live-4` is required.** This repository provides the computer side only. It includes no iPhone download or Android APK. Legacy read-only pairings do not gain new permissions.
+CodeTinue makes following up on a remote Codex task as simple as sending a message. Pair before you step away, then **check progress, read results and send the next instruction** in the same Codex thread from your iPhone.
 
-### Linux server
+Codex keeps working on your Mac or Linux server. Back at your desk, open the same conversation to see what happened next.
 
-[Download the x86-64 or ARM64 archive and checksum, then pair over SSH](docs/linux.md#en). Use the non-root account that runs your signed-in Codex CLI. No Mac, desktop environment or developer tools are required.
+### Choose where Codex runs
 
-Build 2 recovers from temporary read failures during the same grant. To upgrade, stop the previous process, extract the entire archive into a new directory and pair again.
+| Device | Prerelease download | What you can do from your phone |
+| --- | --- | --- |
+| **Mac** · Apple silicon, macOS 26+ | [Signed and notarized ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip) · [SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256) | Follow progress across projects, read results, check usage, preview images and videos, and reply to eligible threads |
+| **Linux** · x86-64 or ARM64 | [Downloads and checksums](docs/linux.md) | Follow progress and history for one project and read text results. Read-only by default, with optional sending |
 
-Run `./codetinue pair --project "$HOME/my-project"` with your own workspace path. Scan the QR, compare the full codes and enter the last four characters in the terminal. Sharing is read-only by default. Use `--allow-send` only on trusted projects without other writers. Keep the terminal open for up to 30 minutes. Ctrl+C stops sharing. Tests used a simulated phone on x86-64. ARM64 runtime and real iPhone networking remain unverified.
+You’ll need the separate **CodeTinue iPhone app** with `cc-live-4` support. This repository provides the Mac and Linux clients. Prebuilt downloads require no developer tools.
 
-### Mac setup
+### Connect a Mac
 
-**0.3.0 build 3** · [SHA-256 checksum](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip.sha256)
+1. Sign in to the Codex desktop app. Unzip the download, move **CodeTinue.app** to Applications, open it and choose **安装** (Install).
+2. Scan the QR code with CodeTinue on your iPhone. Choose **允许连接** (Allow connection) on the Mac only if you started the request and both codes match.
 
-A damaged session no longer hides healthy conversations. If the task index becomes unavailable, the Mac blocks sends and keeps the active connection. The next successful read restores the feed without another scan during the grant.
+The Mac shares eligible sessions across the current user’s projects. You can’t restrict sharing to one project. Click the bee in the menu bar to reopen the window. Choose **安装** to pair again or **卸载** to revoke active connections and invitations.
 
-**Upgrading?** Stop sharing, quit the older app and replace the whole app bundle. If you used a separate read-only plugin, revoke access in its manager and disable the plugin. The new app does not stop those services for you.
+### Connect a Linux server
 
-1. Use an Apple silicon Mac with macOS 26 or later and a working, signed-in Codex desktop client.
-2. [Download the signed and notarized Mac ZIP](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.3/CodeTinue-0.3.0-3-macos-arm64-notarized.zip). Unzip it, optionally move the entire app to Applications, open **CodeTinue.app** and choose **安装** (Install). No terminal or developer tools are required.
-3. Scan the QR code with CodeTinue on your iPhone within two minutes. Choose **允许连接** (Allow connection) only if you initiated the request and the codes match. Keep both codes private.
-4. Try a follow-up on a completed, non-sensitive test thread and check the original conversation. A busy desktop thread may be view-only. Updates show recorded progress, not a live token stream.
+Use SSH to sign in as the non-root user who runs your authenticated Codex CLI. No Mac or graphical desktop is required. [Verify and extract the archive](docs/linux.md#commands), then run this from the extracted directory with your project path.
 
-The window hides ten seconds after connection. Click the bee in the menu bar to return. Sessions last up to 30 minutes from service startup. Choose **安装** to pair again or **卸载** to revoke all invitations and connections in this app. The app, Codex history and previously received phone data remain.
+```sh
+./codetinue pair --project "$HOME/my-project"
+```
 
-### How the Mac app works
+Scan the QR code, compare the full codes and enter the last four characters in the terminal. Keep the terminal open. Press `Ctrl+C` to stop sharing.
 
-The Mac reads recent local Codex records across projects and generates media previews on demand. Text, usage data and media may be sensitive. A Tailcat encrypted connection carries the data. Third-party directories and relays can observe network metadata. No CodeTinue account or hosted sync service is required.
+**Want to send messages from your phone?** Use the command below only for a trusted project with no other writers. Stop any existing read-only session first, then pair again.
 
-The Mac verifies signed requests against the device, thread, turn and result revision before asking the local Codex App Server to continue a conversation. This uses your existing Codex account and quota. General command approvals and remote shell access are unavailable.
+```sh
+./codetinue pair --project "$HOME/my-project" --allow-send
+```
 
-[Architecture](docs/architecture.md) · [Build from source](BUILD.md) · [Privacy](PRIVACY.md) · [Linux setup](docs/linux.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+### Continue the work
 
-**协议支持 / Protocol support** · [Mac](pilot/live/desktop/) 和 [Linux](linux/) 仅维护 `cc-live-4`，不接受旧版二维码。Both platforms support only `cc-live-4`. Older implementations are available in Git history only.
+Suppose two tests fail while you’re away. Once the turn finishes, open the original thread with sending enabled and ask a follow-up.
+
+> Did the two tests fail for the same reason? Find the cause and leave the code unchanged for now.
+
+Track the next turn and its result in the same thread without repeating the project context.
+
+### Connection and privacy
+
+- The QR code expires after two minutes. Each grant lasts up to 30 minutes from service startup. You can see eligible sessions from the past 24 hours. Progress updates follow messages recorded by Codex.
+- Only eligible idle threads accept follow-ups. Messages use your existing Codex account and quota and may invoke configured tools. Check the original thread after a disconnect. CodeTinue never resends automatically.
+- No CodeTinue account or self-hosted relay is required. Tailcat encrypts the connection. Third-party directories and relays may see IP addresses, timing and traffic volume. Text and media may be sensitive. Revocation does not erase copies already saved on your phone.
+
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Architecture](docs/architecture.md) · [Build from source](BUILD.md) · [Contributing](CONTRIBUTING.md)
+
+---
+
+### 升级与排障 / Upgrades and troubleshooting
+
+升级前请停止共享，退出旧客户端并替换完整应用或解压到新目录。旧只读插件需单独撤销和停用。两端仅维护 `cc-live-4`。单条会话读取异常时，其他可读会话仍可用。列表暂时不可读时会暂停发送，授权仍有效时下次成功读取即可恢复。
+
+Stop sharing and quit before replacing the Mac app or unpacking the Linux archive into a new directory. Revoke and disable older plugins separately. Both clients support only `cc-live-4`. Readable threads remain available if one record fails. If the list is unavailable, sending pauses until a successful refresh during the active grant.
+
+[Mac 预发布说明 / Mac release notes](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.3) · [Linux 预发布说明 / Linux release notes](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.2) · [Linux 验证范围 / Test coverage](docs/linux.md#en)
 
 独立项目，许可证尚未确定。 / Independent project. No project license has been selected.
