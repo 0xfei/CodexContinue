@@ -1,4 +1,4 @@
-// Package wire defines the cc-live-4 invitation, requests and responses.
+// Package wire implements cc-live-4 invitations and opt-in durable bindings.
 package wire
 
 import (
@@ -18,9 +18,10 @@ const Prefix = "cc-live-4:"
 const Port = 8879
 
 type Invite struct {
-	Address tc.Addr
-	Token   string
-	Expires int64
+	Address  tc.Addr
+	Token    string
+	Expires  int64
+	Remember string `json:",omitempty"`
 }
 
 func (v Invite) QR() string { b, _ := json.Marshal(v); return Prefix + string(b) }
@@ -34,15 +35,35 @@ func Parse(q string) (v Invite, ok bool) {
 		return
 	}
 	now := time.Now().Unix()
-	return v, len(v.Token) == 48 && v.Expires > now && v.Expires <= now+150 && link.ValidAddr(v.Address)
+	return v, (v.Remember == "" || v.Remember == Remember) && len(v.Token) == 48 && v.Expires > now && v.Expires <= now+150 && link.ValidAddr(v.Address)
+}
+
+const Remember = "remember-1"
+
+// Grant is sent only to the peer whose code the user has confirmed.
+// Address contains a secret. Do not log it or put it in a QR code.
+type Grant struct {
+	Address    tc.Addr
+	BindingID  string `json:"bindingId"`
+	Generation uint64 `json:"generation"`
+	Scope      string
+}
+
+// ResumeDigest is signed with the phone's original P-256 operation key.
+func ResumeDigest(op string, grant Grant, peer key.NodePublic, proof Challenge) [32]byte {
+	b, _ := json.Marshal([]any{Prefix, Remember, op, grant, peer, proof})
+	return sha256.Sum256(b)
 }
 
 type Request struct {
+	Remember  string `json:",omitempty"`
+	Session   string `json:",omitempty"`
 	Op        string
 	Token     string
 	Public    []byte
 	Command   *g.Action
 	Signature []byte
+	Photo     []byte `json:",omitempty"`
 	ID        string
 }
 type Video struct {
@@ -54,8 +75,9 @@ type Window struct {
 	ResetsAt  int64
 }
 type Quota struct {
-	Short  *Window `json:",omitempty"`
-	Weekly *Window `json:",omitempty"`
+	Short   *Window `json:",omitempty"`
+	Weekly  *Window `json:",omitempty"`
+	Monthly *Window `json:",omitempty"`
 }
 type View struct {
 	Quota                            *Quota `json:",omitempty"`
@@ -80,12 +102,15 @@ type Challenge struct {
 	Preview string
 }
 type Response struct {
-	Body   string            `json:",omitempty"`
-	Images map[string][]byte `json:",omitempty"`
-	Status string
-	Code   string     `json:",omitempty"`
-	View   *View      `json:",omitempty"`
-	Proof  *Challenge `json:",omitempty"`
+	Grant   *Grant            `json:",omitempty"`
+	Session string            `json:",omitempty"`
+	Until   int64             `json:",omitempty"`
+	Body    string            `json:",omitempty"`
+	Images  map[string][]byte `json:",omitempty"`
+	Status  string
+	Code    string     `json:",omitempty"`
+	View    *View      `json:",omitempty"`
+	Proof   *Challenge `json:",omitempty"`
 }
 
 type Row struct {

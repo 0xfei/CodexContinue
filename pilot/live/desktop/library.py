@@ -42,7 +42,7 @@ def suggestion(text):
             return value
     return ""
 
-def events(path,remaining=256<<20):
+def events(path,remaining=256<<20,*,contexts=False):
     with path.open("rb") as f:
         end=f.seek(0,2)
         carry=b""
@@ -56,13 +56,18 @@ def events(path,remaining=256<<20):
             carry=lines.pop(0) if end else b""
             if len(carry)>300000:carry=b'!oversize'
             for b in reversed(lines):
-                if len(b)>300000 or not (b'"event_msg"' in b[:140] or b'"response_item"' in b[:140]):continue
+                if len(b)>300000:continue
+                if contexts:
+                    if b'"turn_context"' not in b[:140]:continue
+                elif not (b'"event_msg"' in b[:140] or b'"response_item"' in b[:140]):continue
                 try:r=json.loads(b)
                 except (ValueError,RecursionError):continue
                 if not isinstance(r,dict) or not isinstance(r.get("payload"),dict):continue
                 p=r["payload"]
                 stamp=r.get("timestamp")
-                if r.get('type')=='event_msg':
+                if contexts:
+                    if r.get("type")=="turn_context":yield p,stamp
+                elif r.get('type')=='event_msg':
                     yield p,stamp
                 elif (r.get("type")=="response_item" and p.get("type")=="message" and
                       p.get("role")=="assistant" and p.get("phase") in ("commentary","final_answer")
@@ -263,15 +268,17 @@ def last_limits(path):
             observed=instant(stamp)
             if observed>millis()+60000:continue
             windows={}
+            # Only explicit durations, never derive a monthly balance from a weekly one.
+            periods={300:"Short",10080:"Weekly",43200:"Monthly"}
             for field in ("primary","secondary"):
                 w=limits.get(field)
                 if not isinstance(w,dict):continue
                 minutes=w.get("window_minutes")
-                if type(minutes)!=int or minutes not in (300,10080):continue
+                if type(minutes)!=int or minutes not in periods:continue
                 used,reset=w.get("used_percent"),w.get("resets_at")
                 if type(used) not in (float,int) or not 0<=used<=100:continue
                 if type(reset)!=int or not observed//1000<reset<=observed//1000+minutes*60+60:continue
-                windows["Short" if minutes==300 else "Weekly"]=dict(Remaining=round(100-used),ResetsAt=reset)
+                windows[periods[minutes]]=dict(Remaining=round(100-used),ResetsAt=reset)
             return observed,windows
     except (ValueError,KeyError,AttributeError,TypeError,OverflowError,OSError,RuntimeError):pass
     return 0,{}
@@ -352,6 +359,7 @@ class Library:
         self.items={}
         self.outputs={}
         self.running={}
+        self.live_targets={}
         self.turns={}
         self.history={}
         self.videos={}
@@ -375,6 +383,7 @@ class Library:
         watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"),db.with_name(db.name+"-shm"),db.with_name(db.name+"-journal"))}
         rows,refs,items,running,outputs=[],{},{},{},{}
         history,turns,videos,probes={},{},{},{}
+        live_targets={}
         originals={}
         newest,windows=0,{}
         def identify(photo):
@@ -431,6 +440,8 @@ class Library:
                     turns[tid]=(info[3],last[1])
                     ref=self.running[tid] if self.turns.get(tid)==turns[tid] else token()
                     running[tid]=ref
+                    if not active_only and tid not in EXCLUDE and info[3]:
+                        live_targets[ref]=info
                     lines=[]
                     for stamp,raw in self.cache[tid][2]:
                         images=[]
@@ -532,6 +543,7 @@ class Library:
         self.partial=partial
         self.quota=quota
         self.rows,self.items,self.refs,self.running=rows,items,refs,running
+        self.live_targets=live_targets
         self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
         self.originals=originals
         self.outputs=outputs

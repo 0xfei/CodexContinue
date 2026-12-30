@@ -89,7 +89,11 @@ class Bridge:
             op,obj,reason,detail,scope,yes,no=self.waiting
             v.update(Operation=op,Object=obj,Reason=reason,Scope=scope,Allow=yes is not None,
                      Detail=detail,Phase="approval",Until=self.deadline,revision=self.ref)
-        elif running:v["Current"]=running
+        elif running:
+            # Only the already connected writer may target this exact live turn.
+            if self.client and self.turn and self.lib.turns.get(self.tid,(None,))[0]==self.turn:
+                running.update(CanEdit=True,threadRef=self.parent,turnRef=running["revision"],actionRef=self.ref)
+            v["Current"]=running
         self.view=v
         return v
     def pump(self):
@@ -120,6 +124,31 @@ class Bridge:
                 self.deadline=min(self.end,millis()+120000)
                 self.change("等待你确认")
                 print("同一轮收到可处理的权限请求。",flush=True)
+    @staticmethod
+    def inputs(ev):
+        parts=[dict(type="text",text=ev["Text"])] if ev["Text"] else []
+        if ev.get("Photo"):
+            parts.append(dict(type="image",url="data:image/jpeg;base64,"+ev["Photo"]))
+        return parts
+
+    def steer(self,ev,v):
+        row=v.get("Current") or {}
+        if (v["Phase"]!="running" or self.waiting or not self.client or not self.turn or
+            not row.get("CanEdit") or row.get("revision")!=ev["Revision"] or
+            ev.get("ActionRef")!=self.ref or millis()>=min(self.end,ev["Expires"])):return "expired"
+        try:self.db.execute("INSERT INTO claims VALUES(?,?,'unverified')",(ev["ID"],"steer:"+self.ref))
+        except sqlite3.IntegrityError:return "expired"
+        self.change("")
+        try:
+            reply=self.client.call("turn/steer",threadId=self.tid,expectedTurnId=self.turn,
+                                   input=self.inputs(ev))
+        except RuntimeError:
+            return self.record(ev["ID"],"failed")
+        except (OSError,TimeoutError,ValueError):
+            return "unverified"
+        if not isinstance(reply,dict) or reply.get("turnId")!=self.turn:return "unverified"
+        return self.record(ev["ID"],"accepted")
+
     def start(self,ev,ref):
         self.parent=ev['ID']
         info,_=self.lib.items[ref]
@@ -140,7 +169,9 @@ class Bridge:
                 return self.fail("已有更新，未发送")
             if path and tail(path)[0][0].get('turn_id')!=last:return self.fail("原会话已变化，未发送")
             if millis()>=min(ev['Expires'],self.end):return self.fail("指令已过期，未发送")
-            self.turn=c.start(tid,ev["Text"])
+            if ev.get("Photo"):
+                self.turn=c.call("turn/start",threadId=tid,input=self.inputs(ev))["turn"]["id"]
+            else:self.turn=c.start(tid,ev["Text"])
             if not self.turn or self.turn==last:return self.fail("无法确认是否开始，请在电脑核对")
             self.change("原会话已开始")
             print("官方接口已返回同一会话的新轮次。",flush=True)
@@ -171,6 +202,7 @@ class Bridge:
         if millis()>=min(self.end,ev["Expires"]):return "expired"
         self.lib.refresh(True)
         v=self.sync()
+        if ev["Kind"]=="steer":return self.steer(ev,v)
         if ev['Kind'] in ('allow','decline'):
             if not self.waiting or ref!=v['revision'] or ev['Text']!=v['Detail']:return "expired"
         else:

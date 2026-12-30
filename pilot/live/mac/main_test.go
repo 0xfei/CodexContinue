@@ -77,7 +77,7 @@ func TestGate(t *testing.T) {
 			t.Fatal("media scope", op)
 		}
 	}
-	a := g.Action{Target: v.Target, ActionRef: "act", Kind: g.Continue, CommandID: "11111111-1111-4111-8111-111111111111"}
+	a := g.Action{Target: v.Target, ActionRef: "act", Kind: g.Continue, CommandID: "4421F286-934B-4025-BCD2-67D12623D774"}
 	req := w.Request{Op: "prepare", Command: &a}
 	if grant.handle(phone, req).Status != "sign" {
 		t.Fatal("prepare")

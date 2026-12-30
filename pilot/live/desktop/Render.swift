@@ -40,9 +40,21 @@ private var previewExpanded=false
         client.current=test
         client.render(.linked)
         let compact=client.home.frame
-        client.toggleDevices()
-        precondition(client.home.frame.height>compact.height && client.current === test && client.home.frame.width==compact.width)
+        client.selectTab(.devices)
+        precondition(client.home.frame.height==compact.height && client.current === test && client.home.frame.width==compact.width)
         try save("devices",client.home)
+        test.remembered=true
+        client.selectTab(.permissions)
+        client.handle(test,"access","3")
+        precondition(test.access==3)
+        try save("access",client.home)
+        client.handle(test,"access","15")
+        precondition(test.access==15)
+        try save("access-enabled",client.home)
+        client.selectTab(.devices)
+        try save("remembered",client.home)
+        test.remembered=false
+        test.access=nil
         test.lastSeen=Date().addingTimeInterval(-180)
         client.render(.linked)
         try save("quiet",client.home)
@@ -51,33 +63,42 @@ private var previewExpanded=false
         client.handle(test,"ended","")
         precondition(client.current==nil)
         try save("empty",client.home)
-        client.toggleDevices()
-        precondition(client.home.frame.height==compact.height && !client.expanded)
-        print("PASS devices · expand · inactive · refresh · end · collapse")
+        client.selectTab(.install)
+        precondition(client.home.frame.height==compact.height && client.tab == .install)
+        print("PASS installation · separate permissions and devices · inactive · refresh · end")
         client.pending=test
         client.handle(test,"qr","cc-live-4:"+preview)
         let w=client.panel!
         try save("qr",w)
+        let qrFrame=w.frame
         client.handle(test,"compare","ABCDEF 1234")
-        precondition(client.panel === w && client.comparing)
+        precondition(client.panel === w && client.comparing && w.frame==qrFrame,"QR \(qrFrame), compare \(w.frame)")
         try save("approve",w)
         previewExpanded=true
         client.show(.approve,"ABCDEF 1234",nil)
         previewExpanded=false
         precondition(client.panel === w)
         try save("more",w)
+        let stableFrame=w.frame
         client.show(.connecting,"",nil)
+        RunLoop.main.run(until:Date().addingTimeInterval(0.4))
+        precondition(w.frame==stableFrame,"expected \(stableFrame), actual \(w.frame)")
         precondition(client.panel === w)
         try save("connecting",w)
         let started=Date()
         client.handle(test,"active",String(Int64(Date().addingTimeInterval(1200).timeIntervalSince1970*1000)))
         precondition(client.panel === w)
         try save("active",w)
-        RunLoop.main.run(until:started.addingTimeInterval(9.7))
+        RunLoop.main.run(until:started.addingTimeInterval(1.2))
+        try save("active-2",w)
+        RunLoop.main.run(until:started.addingTimeInterval(2.2))
+        try save("active-1",w)
+        precondition(w.frame==stableFrame,"expected \(stableFrame), actual \(w.frame)")
+        RunLoop.main.run(until:started.addingTimeInterval(2.8))
         precondition(client.panel === w)
-        RunLoop.main.run(until:started.addingTimeInterval(10.5))
+        RunLoop.main.run(until:started.addingTimeInterval(3.3))
         precondition(client.panel == nil && client.current === test && !test.stopped)
-        print("PASS one native pairing window · three system controls · visible state at 9.7s · dismissed by 10.5s · session retained")
+        print("PASS one native pairing window · three system controls · visible state at 2.8s · dismissed by 3.3s · session retained")
         let other=Channel()
         client.pending=other
         client.handle(other,"qr","cc-live-4:"+preview)

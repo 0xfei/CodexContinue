@@ -18,6 +18,11 @@ def build(tmp,out,python_src):
     resources=contents/"Resources"
     main=contents/"MacOS/CodeTinue"
     for folder in (helpers,resources,main.parent):folder.mkdir(parents=True)
+    agents=contents/"Library/LaunchAgents"
+    agents.mkdir(parents=True)
+    (agents/"local.codetinue.live.login.plist").write_bytes(plistlib.dumps(dict(
+        Label="local.codetinue.live.login",BundleProgram="Contents/MacOS/CodeTinue",
+        ProgramArguments=["CodeTinue","--background"],RunAtLoad=True)))
     shutil.copyfile(ROOT/"LICENSE",resources/"LICENSE")
     for name in ("library.py","bridge.py","service.py","live_client.py"):
         shutil.copyfile(HERE/name,resources/name)
@@ -33,7 +38,7 @@ def build(tmp,out,python_src):
     ident="local.codetinue.live"
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="7",CodeTinueVersion="0.3.0",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="9",CodeTinueVersion="0.3.0",
         CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
         CFBundleShortVersionString="0.3.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"

@@ -12,11 +12,11 @@ The Linux controller owns a private stdio Codex App Server. The shared gate veri
 
 Linux queries Codex App Server over private stdio. The controller fetches tasks after confirmation and retries a rejected list request once. The phone can distinguish a partial feed, a failed read and a genuine empty list. A failed read invalidates result references without erasing receipts. A successful read produces a fresh revision. The controller never retries a send automatically.
 
-[Linux 设备状态](../linux/devices.go)通过本地套接字查询。两端均显示本次授权的随机短编号、最后通信和到期时间。查看不会延长授权。超过一分钟没有通信时显示「暂未响应」，手机可能在后台。
+[Linux 设备状态](../linux/devices.go)通过本地套接字查询。Linux 显示本次授权的随机短编号、最后通信和到期时间。查看不会延长授权。超过一分钟没有通信时显示「暂未响应」，手机可能在后台。
 
 ## Mac
 
-Mac 0.3.0（构建 7）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
+Mac 0.3.0（构建 9）使用 `cc-live-4`。安装包包含 Swift 界面、内置服务和 Go 通信程序。仅维护该协议。下表按用户操作列出可审查的入口。
 
 | 阶段 | 实际行为 | 代码 |
 | --- | --- | --- |
@@ -27,6 +27,14 @@ Mac 0.3.0（构建 7）使用 `cc-live-4`。安装包包含 Swift 界面、内�
 | 发送 | 由设备签署挑战。核验授权、动作、目标与期限。在本机恢复空闲原会话，确认轮次未变化并检查只读沙箱后请求开始下一轮 | [通信](../pilot/live/mac/main.go) · [动作检查](../internal/guidance/guard.go) · [桥接](../pilot/live/desktop/bridge.py) |
 | 回执 | 通过同一线程的新轮次结束事件确认完成。传输成功不代表执行完成。断线后请先回电脑核对，不自动重发 | [App Server 客户端](../pilot/live/desktop/live_client.py) |
 | 撤销 | 停止当前通道和待处理邀请。撤销不能回滚已送达的任务 | [窗口和进程生命周期](../pilot/live/desktop/Desktop.swift) |
+
+### 长期配对与原生直连 / Pairing and direct follow-ups
+
+[长期授权](../pilot/live/mac/remember.go)通过设备签名恢复。Mac 用[钥匙串](../internal/livegrant/keychain_darwin.go)保存授权材料，独立本机标记区分安装。临时配对不保留。每次恢复后先刷新状态，旧挑战失效。
+
+[原生直连](../pilot/live/mac/desktop_darwin.go)只尝试当前用户已有的本机服务。提交前复核原进程、线程、工作目录、权限配置、轮次和设备签名。无法确认、原服务独占或权限不受支持时保持锁定。只发送一次带有 `expectedTurnId` 的 `turn/steer`。不接管会话，不排入下一轮。回执 `accepted` 仅表示原宿主已接收。
+
+The Mac stores the grant in Keychain and verifies device proof on reconnect. Direct follow-ups require separate permission and an accessible original App Server. The host rechecks the active turn and submits once. An accepted receipt confirms delivery only. No hooks or MCP plugin are installed.
 
 ## Mac 索引故障与恢复 / Mac index recovery
 

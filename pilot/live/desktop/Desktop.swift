@@ -47,6 +47,7 @@ private struct PairButtonStyle: ButtonStyle {
 // One view per invitation. A disclosure never changes the code, deadline or decision.
 private struct FirstPairCard: View {
   let step: Step
+  let deadline=Date().addingTimeInterval(3)
   let value: String
   let qr: CGImage?
   let action: (Bool) -> Void
@@ -66,7 +67,7 @@ private struct FirstPairCard: View {
 
   private var disclosure: some View {
     VStack(alignment: .leading, spacing: 12) {
-      row("list.bullet", ui("本次连接最长 30 分钟。iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，并向可继续的会话发送消息。", "For up to 30 minutes, this iPhone can see your Mac’s name, usage, progress, results and media previews from the last 24 hours. It can download documents, original photos, audio, video and files linked via HTTPS in results, and send messages to eligible threads."), primary: true)
+      row("list.bullet", (temporaryPair ? ui("本次连接最长 30 分钟。", "For up to 30 minutes, ") : ui("长期授权，登录后自动恢复，直至撤销或卸载。", "Access resumes at login until revoked or uninstalled. ")) + ui("iPhone 可查看 Mac 名称、近一天的任务进展、成果、媒体预览及用量，下载成果中的文档、图片和音视频原件及 HTTPS 链接文件，可向支持的会话发送文字和图片、追加需求。", "This iPhone can see your Mac’s name, usage, progress, results and media previews from the last 24 hours. It can download documents, original photos, audio, video and files linked via HTTPS in results, and send text, images and follow-ups to supported threads."), primary: true)
       // Only the integrated status-only build with offline caching and a
       // standalone revoke action may present the full v0.2.0 disclosure.
       #if STATUS_CACHE_V2
@@ -112,7 +113,7 @@ private struct FirstPairCard: View {
       Text(step.copy.1).font(.system(size: 14)).foregroundStyle(muted)
         .multilineTextAlignment(.center).padding(.top, step == .approve ? 14 : 9)
       if step == .connecting {
-        PairSpinner().padding(.top, 22)
+        PairSpinner().frame(width:22,height:22).padding(.top, 22)
       } else if let qr {
         // Every module occupies an integer number of points at either display scale.
         Image(decorative: qr, scale: 1).interpolation(.none)
@@ -125,6 +126,7 @@ private struct FirstPairCard: View {
         Rectangle().fill(rule).frame(height: 1).padding(.top, 19)
         disclosure
       }
+      if step == .active { CloseCountdown(deadline:deadline) }
       if step != .active { HStack(spacing: 10) {
         Button(step.copy.2) { action(false) }
           .buttonStyle(PairButtonStyle()).keyboardShortcut(.cancelAction)
@@ -134,7 +136,7 @@ private struct FirstPairCard: View {
       }.padding(.top, 23) }
     }
     .padding(.horizontal, 26).padding(.top, 24).padding(.bottom, 21)
-    .frame(width: step == .qr ? 410 : 434).fixedSize(horizontal: true, vertical: true)
+    .frame(width:434).frame(minHeight:532).fixedSize(horizontal: true, vertical: true)
     .foregroundStyle(Color(red: 0.086, green: 0.09, blue: 0.106))
     .background(Color(red: 0.996, green: 0.996, blue: 1))
     .environment(\.colorScheme, .light)
@@ -156,18 +158,6 @@ private final class FirstPairWindow: NSWindow {
   }
 }
 
-
-private struct PairSpinner:View {
-  @State private var spinning=false
-  var body:some View {
-    ZStack {
-      Circle().stroke(.secondary.opacity(0.16),lineWidth:2.5)
-      Circle().trim(from:0,to:0.36).stroke(.blue,style:StrokeStyle(lineWidth:2.5,lineCap:.round))
-        .rotationEffect(.degrees(spinning ? 360:0))
-    }.frame(width:22,height:22).accessibilityHidden(true)
-      .onAppear {withAnimation(.linear(duration:0.85).repeatForever(autoreverses:false)){spinning=true}}
-  }
-}
 
 private enum Step:String {
   case qr, approve, connecting, active
@@ -245,6 +235,37 @@ struct InstallCopy {
     }
 }
 
+import ServiceManagement
+private var temporaryPair=false
+
+// Login registration must point at the installed copy, never a download.
+private enum Login {
+    static let job=SMAppService.agent(plistName:"local.codetinue.live.login.plist")
+    static func configure(_ enable:Bool)->Bool {
+        do {
+            // On first launch macOS may report notFound until the first registration.
+            if enable && (job.status == .notRegistered || job.status == .notFound) {try job.register()}
+            if !enable && (job.status == .enabled || job.status == .requiresApproval) {try job.unregister()}
+            return enable ? job.status == .enabled : job.status != .enabled
+        } catch {return false}
+    }
+    static func installed(_ enable:Bool)->Bool {
+        let local=bundle.bundleURL.standardizedFileURL
+        if local == destination.standardizedFileURL || local.path=="/Applications/CodeTinue.app" {return configure(enable)}
+        var code:SecCode?
+        var requirement:SecRequirement?
+        var current:SecStaticCode?
+        guard SecCodeCopySelf([], &code)==errSecSuccess, let code,
+              SecCodeCopyStaticCode(code,[],&current)==errSecSuccess, let current,
+              SecCodeCopyDesignatedRequirement(current,[],&requirement)==errSecSuccess, let requirement,
+              (try? InstallCopy.validate(destination,requirement)) != nil else {return false}
+        let p=Process()
+        p.executableURL=destination.appendingPathComponent("Contents/MacOS/CodeTinue")
+        p.arguments=[enable ? "--register-login":"--remove-login"]
+        do {try p.run();p.waitUntilExit();return p.terminationStatus==0} catch {return false}
+    }
+}
+
 // macOS resolves the app language from the user's preferred languages.
 private let useChinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
 private func ui(_ zh: String, _ en: String) -> String { useChinese ? zh : en }
@@ -257,15 +278,34 @@ private final class Channel {
     let output=Pipe()
     var stopped=false
     // Per grant, unrelated to the verification code, keys or phone identity.
-    let label: String
+    var label: String
+    var remembered=false
+    var access:Int?
+    var savingAccess=false
+    var accessError=false
+    var mode="temporary"
+    static func storage(_ action:String)->String? {
+        let p=Process(), out=Pipe()
+        p.executableURL=bundle.bundleURL.appendingPathComponent("Contents/Helpers/device-host")
+        p.arguments=[action]
+        p.standardOutput=out
+        p.standardError=FileHandle.nullDevice
+        do {
+            try p.run()
+            p.waitUntilExit()
+            guard p.terminationStatus==0 else {return nil}
+            return String(decoding:out.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+        } catch {return nil}
+    }
     var expires = Date.distantPast
     var lastSeen = Date.distantPast
     init(label: String = String(UUID().uuidString.prefix(4))) { self.label=label }
-    func isAuthorized(at time:Date) -> Bool { !stopped && time < expires }
+    func isAuthorized(at time:Date) -> Bool { remembered || (!stopped && time < expires) }
     func start(_ receive: @escaping (String,String)->Void) throws {
         task.executableURL=Self.executable
         var env=ProcessInfo.processInfo.environment
         env["PATH"]="/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS:/Applications/Codex.app/Contents/Resources:/usr/bin:/bin"
+        env["CT_LIVE_MODE"]=mode
         task.environment=env
         task.standardInput=input
         task.standardOutput=output
@@ -301,12 +341,15 @@ private final class Channel {
 }
 
 private enum HomeState: String,CaseIterable {
-    case idle, preparing, linked, removed, expired, failed, copyFailed, unavailable, stopping
+    case login, revoked, storageFailed, idle, preparing, linked, removed, expired, failed, copyFailed, unavailable, stopping
     var text:String {
         switch self {
+        case .login:return ui("已授权。请在系统设置的「登录项与扩展」中允许 CodeTinue。","Authorized. Allow CodeTinue in Login Items & Extensions.")
+        case .revoked:return ui("已撤销这台 iPhone 的授权。","Access revoked for this iPhone.")
+        case .storageFailed:return ui("无法访问授权记录。请解锁钥匙串后重试。","Can’t access authorization. Unlock your keychain and try again.")
         case .idle:return ui("安装后，使用 CodeTinue 扫码连接。", "After installing, scan the QR code with CodeTinue.")
         case .preparing:return ui("正在生成二维码…", "Preparing the QR code…")
-        case .linked:return ui("已授权 1 台设备。重新扫码并确认后，将替换当前授权。", "One device authorized. Scan and confirm again\nto replace this authorization.")
+        case .linked:return ui("已授权 1 台设备。换机前请先撤销授权。", "One device authorized. Revoke access before pairing another device.")
         case .removed:return ui("已卸载。本应用的所有授权均已撤销。", "Uninstalled. All authorizations for this app were revoked.")
         case .expired:return ui("二维码已过期。点「安装」重新扫码。", "QR code expired. Click Install to scan again.")
         case .failed:return ui("连接未完成。请检查网络和 Codex 后重试。", "Couldn’t connect. Check your network and Codex, then try again.")
@@ -317,15 +360,58 @@ private enum HomeState: String,CaseIterable {
     }
 }
 
+private struct AccessPanel: View {
+    let device:Channel
+    let mask:Int
+    @State private var confirm=0
+    private func save(_ next:Int) {
+        guard !device.stopped,device.access==mask,!device.savingAccess else {return}
+        device.savingAccess=true
+        device.accessError=false
+        device.send("access \(next)")
+    }
+    private func option(_ bit:Int,_ label:String)->some View {
+        Toggle(label,isOn:Binding(get:{ mask & bit != 0 },set:{ enabled in
+            if enabled && bit>=4 {confirm=bit;return}
+            save(enabled ? mask | bit : (bit==1 ? 0 : mask & ~(bit==4 ? 12 : bit)))
+        }))
+        .disabled(device.savingAccess || device.stopped || (bit>1 && mask & 1==0) || (bit==8 && mask & 4==0))
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:7) {
+            option(1,ui("查看会话和成果","View sessions and results"))
+            option(2,ui("继续已完成的会话","Continue completed sessions"))
+            option(4,ui("向进行中的开发会话插入需求","Send follow-ups to active development sessions"))
+            option(8,ui("允许沿用原会话的自动审批设置","Allow the session’s existing automatic reviews"))
+            if device.accessError {
+                Text(ui("未保存，原权限仍然有效。","Couldn’t save. Previous access still applies.")).foregroundStyle(.red)
+            }
+        }.font(.system(size:12)).toggleStyle(.checkbox)
+        .alert(confirm==8 ? ui("允许沿用自动审批？","Allow automatic review?") : ui("允许插入开发需求？","Allow development follow-ups?"),
+               isPresented:Binding(get:{confirm != 0},set:{if !$0 {confirm=0}}),presenting:confirm==0 ? nil : confirm) { bit in
+            Button(ui("取消","Cancel"),role:.cancel){}
+            Button(ui("允许","Allow")){save(mask | bit)}
+        } message: { bit in
+            Text(bit==8
+                ? ui("这台 iPhone 发来的需求可能由 Codex 自动审核并执行，不再逐次询问你。不会更改原会话的审批设置。","Codex may review and run this iPhone’s requests without asking you each time. The session’s approval settings won’t change.")
+                : ui("这台 iPhone 可向支持的进行中会话追加需求。Codex 将沿用原权限，可能修改项目文件和临时文件。","This iPhone can add instructions to supported active sessions. Codex may edit project and temporary files using the session’s existing permissions."))
+        }
+    }
+}
+
 private struct DevicePanel: View {
     let channel: Channel?
     let now: Date
+    let revoke:()->Void
     var body: some View {
         let device = channel.flatMap { $0.isAuthorized(at: now) ? $0 : nil }
         VStack(alignment:.leading, spacing:10) {
             HStack {
                 Text(ui("移动设备", "Mobile devices")).font(.system(size:13,weight:.semibold))
                 Spacer()
+                if device?.remembered==true {
+                    Button(ui("撤销授权","Revoke access"),role:.destructive,action:revoke).buttonStyle(.link)
+                }
                 Text(device == nil ? ui("0 台", "0") : ui("1 台", "1")).foregroundStyle(.secondary)
             }
             HStack(spacing:12) {
@@ -343,7 +429,8 @@ private struct DevicePanel: View {
                         }
                         let elapsed = quiet ? ui("\(age/60) 分钟前", "\(age/60)m ago") : (age == 0 ? ui("刚刚", "Just now") : ui("\(age) 秒前", "\(age)s ago"))
                         let end = device.expires.formatted(date:.omitted, time:.shortened)
-                        Text(ui("上次通信 \(elapsed)  ·  授权至 \(end)", "Last contact \(elapsed)  ·  Expires \(end)"))
+                        let contact=device.lastSeen == .distantPast ? ui("等待重新连接", "Waiting for reconnection") : elapsed
+                        Text(device.remembered ? ui("长期授权 · \(contact)", "Remembered · \(contact)") : ui("上次通信 \(elapsed)  ·  授权至 \(end)", "Last contact \(elapsed)  ·  Expires \(end)"))
                             .font(.system(size:12)).monospacedDigit().foregroundStyle(.secondary)
                     }
                 } else {
@@ -353,49 +440,118 @@ private struct DevicePanel: View {
             }.padding(.horizontal,14).frame(height:68)
                 .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:14))
                 .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(Color.primary.opacity(0.07)))
-        }.padding(.top,20)
+        }
+    }
+}
+
+private enum HomeTab: Int, CaseIterable {
+    case install, permissions, devices
+    var label:String {
+        switch self {
+        case .install:return ui("安装管理","Installation")
+        case .permissions:return ui("授权选项","Permissions")
+        case .devices:return ui("已授权设备","Authorized devices")
+        }
     }
 }
 
 private struct Home:View {
     let channel:Channel?
-    let expanded:Bool
-    let toggle:()->Void
+    let tab:HomeTab
+    let select:(HomeTab)->Void
     let state:HomeState
     let install:()->Void
     let uninstall:()->Void
-    var body:some View {
-        VStack(spacing:0) {
-            if let bee=Brand.image("CodeTinue.icns") {
-                Image(nsImage:bee).resizable().interpolation(.high).frame(width:66,height:66)
-            }
-            Text("CodeTinue").font(.system(size:23,weight:.bold)).padding(.top,5)
-            Text(ui("用 iPhone 查看 Codex 进展和成果，\n向原会话发送消息。", "Track Codex progress and results on iPhone.\nReply in the original thread."))
-                .font(.system(size:14)).lineSpacing(3).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).padding(.top,10)
+    let revoke:()->Void
+    let canUpdate:Bool
+
+    private var installation:some View {
+        VStack(spacing:16) {
             Text(state.text).font(.system(size:13)).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true).frame(minHeight:36).padding(.vertical,6)
+                .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
             HStack(spacing:12) {
                 Button(action:uninstall) {Text(ui("卸载", "Uninstall")).frame(maxWidth:.infinity)}
-                    .disabled(channel == nil || state == .stopping)
+                    .disabled((channel == nil && state != .storageFailed) || state == .stopping)
                     .help(ui("断开所有连接并撤销本应用的全部授权，保留 Codex 会话。", "Disconnect and revoke all access for this app. Your Codex sessions will be kept."))
                 Button(action:install) {Text(ui("安装", "Install")).frame(maxWidth:.infinity)}
                     .buttonStyle(.borderedProminent)
-                    .disabled(state == .preparing || state == .stopping)
-                Button(action:toggle) {
-                    HStack(spacing:4) {
-                        Text(ui("已授权设备", "Authorized devices")).fixedSize()
-                        Image(systemName:expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size:10,weight:.semibold))
-                    }.frame(maxWidth:.infinity)
-                }.accessibilityValue(expanded ? ui("已展开", "Expanded") : ui("已收起", "Collapsed"))
+                    .disabled(state == .preparing || state == .stopping || (channel != nil && !canUpdate) || state == .storageFailed)
+                    .help(ui("按住 Option 点击可仅授权 30 分钟。","Option-click to authorize for 30 minutes only."))
             }.controlSize(.large)
-            if expanded {
-                TimelineView(.periodic(from: .now, by: 1)) { tick in
-                    DevicePanel(channel:channel,now:tick.date)
+        }
+    }
+
+    @ViewBuilder private var permissions:some View {
+        if let device=channel,device.remembered {
+            if let mask=device.access {
+                VStack(alignment:.leading,spacing:10) {
+                    Text("iPhone · " + device.label).font(.system(size:13,weight:.semibold))
+                    AccessPanel(device:device,mask:mask)
+                        .padding(14).frame(maxWidth:.infinity,alignment:.leading)
+                        .background(Color(nsColor:.controlBackgroundColor),in:RoundedRectangle(cornerRadius:12))
+                        .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(Color.primary.opacity(0.07)))
                 }
+            } else {
+                Text(ui("连接服务后可管理授权。","Permissions are available when the service connects.")).foregroundStyle(.secondary)
             }
-        }.padding(.horizontal,30).padding(.top,30).padding(.bottom,24)
-         .frame(width:432).background(Color(nsColor:.windowBackgroundColor))
+        } else {
+            Text(channel==nil ? ui("连接 iPhone 后，可在这里管理授权。","Connect your iPhone to manage permissions here.") :
+                 ui("临时连接使用扫码时确认的权限。","Temporary connections use the permissions confirmed during pairing."))
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+    }
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:14) {
+                if let bee=Brand.image("CodeTinue.icns") {
+                    Image(nsImage:bee).resizable().interpolation(.high).frame(width:56,height:56)
+                }
+                VStack(alignment:.leading,spacing:4) {
+                    Text("CodeTinue").font(.system(size:21,weight:.bold))
+                    Text(ui("用 iPhone 查看 Codex 进展和成果，向原会话发送消息。", "Track Codex progress and results on iPhone. Reply in the original thread."))
+                        .font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+            }.frame(height:72)
+            Picker("",selection:Binding(get:{tab},set:select)) {
+                ForEach(HomeTab.allCases,id:\.rawValue) { item in Text(item.label).tag(item) }
+            }.labelsHidden().pickerStyle(.segmented).controlSize(.large).frame(maxWidth:.infinity).padding(.top,14)
+            Group {
+                switch tab {
+                case .install:installation
+                case .permissions:permissions
+                case .devices:
+                    TimelineView(.periodic(from:.now,by:1)) { tick in
+                        DevicePanel(channel:channel,now:tick.date,revoke:revoke)
+                    }
+                }
+            }.frame(maxWidth:.infinity,minHeight:176)
+        }.padding(.horizontal,26).padding(.top,34).padding(.bottom,12)
+            .frame(width:456).background(Color(nsColor:.windowBackgroundColor))
+    }
+}
+
+// AppKit animates only the indicator. No repeating SwiftUI layout transaction.
+private struct PairSpinner:NSViewRepresentable {
+    func makeNSView(context:Context)->NSProgressIndicator {
+        let spinner=NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isIndeterminate=true
+        spinner.startAnimation(nil)
+        return spinner
+    }
+    func updateNSView(_ view:NSProgressIndicator,context:Context) {}
+}
+
+private struct CloseCountdown:View {
+    let deadline:Date
+    var body:some View {
+        TimelineView(.periodic(from:deadline.addingTimeInterval(-3),by:1)) { tick in
+            let n=max(1,min(3,Int(ceil(deadline.timeIntervalSince(tick.date)))))
+            Text(ui("\(n) 秒后自动关闭", "Closing in \(n) s"))
+                .font(.system(size:13)).monospacedDigit().foregroundStyle(.secondary)
+        }.frame(height:20).padding(.top,18)
     }
 }
 
@@ -409,6 +565,7 @@ private func pairWindow()->FirstPairWindow {
     w.appearance=NSAppearance(named:.aqua)
     w.isReleasedWhenClosed=false
     w.sharingType = .none
+    w.animationBehavior = .none
     w.level = .modalPanel
     w.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.transient]
     w.hidesOnDeactivate=false
@@ -417,7 +574,7 @@ private func pairWindow()->FirstPairWindow {
 }
 
 private func mainWindow()->NSWindow {
-    let w=NSWindow(contentRect:NSRect(x:0,y:0,width:432,height:292),
+    let w=NSWindow(contentRect:NSRect(x:0,y:0,width:456,height:340),
       styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
     w.title="CodeTinue"
     w.titleVisibility = .hidden
@@ -434,11 +591,41 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
     var pending:Channel?
     var panel:FirstPairWindow?
     var state:HomeState = .idle
-    var expanded=false
+    var tab=HomeTab.install
     var installed=false
     var comparing=false
     var tearingDown=false
     var inviteTime:Date?
+
+    var retry:DispatchWorkItem?
+    var backoff=2
+    func restoreSaved() {
+        guard !tearingDown, pending==nil, current==nil else {return}
+        guard let value=Channel.storage("--status") else {render(.storageFailed);scheduleRestore();return}
+        guard value != "empty" else {if state == .linked || state == .storageFailed {render(.idle)};return}
+        let channel=Channel(label:value.uppercased())
+        channel.remembered=true
+        channel.mode="resume"
+        current=channel
+        render(.linked)
+        do {
+            try channel.start { [weak self,weak channel] stage,value in
+                guard let self,let channel else {return}
+                self.handle(channel,stage,value)
+            }
+        } catch {render(.unavailable);scheduleRestore()}
+    }
+    func scheduleRestore(){
+        retry?.cancel()
+        let work=DispatchWorkItem { [weak self] in
+            guard let self,!self.tearingDown,self.pending==nil,self.current?.task.isRunning != true else {return}
+            self.current=nil
+            self.restoreSaved()
+        }
+        retry=work
+        DispatchQueue.main.asyncAfter(deadline:.now()+Double(backoff),execute:work)
+        backoff=min(60,backoff*2)
+    }
 
     func applicationDidFinishLaunching(_ note:Notification) {
         signal(SIGPIPE,SIG_IGN)
@@ -446,7 +633,7 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         if let id=bundle.bundleIdentifier,
            let owner=NSRunningApplication.runningApplications(withBundleIdentifier:id)
             .first(where:{$0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated}) {
-            owner.activate(options:[.activateAllWindows])
+            if !CommandLine.arguments.contains("--background") {owner.activate(options:[.activateAllWindows])}
             app.terminate(nil)
             return
         }
@@ -461,22 +648,24 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         home.delegate=self
         render(.idle)
         home.center()
-        reopen()
+        restoreSaved()
+        if !CommandLine.arguments.contains("--background") {reopen()}
     }
 
-    func toggleDevices() {
-        expanded.toggle()
+    func selectTab(_ next:HomeTab) {
+        tab=next
         render(state, resize:true)
     }
     func render(_ next:HomeState, resize:Bool=false) {
         state=next
         let previousFrame=home.frame
-        let content=Home(channel:current,expanded:expanded,toggle:{[weak self] in self?.toggleDevices()},state:next,
-                         install:{[weak self] in self?.install()},uninstall:{[weak self] in self?.uninstall()})
+        let content=Home(channel:current,tab:tab,select:{[weak self] in self?.selectTab($0)},state:next,
+                         install:{[weak self] in self?.install()},uninstall:{[weak self] in self?.uninstall()},
+                         revoke:{[weak self] in self?.uninstall(revokeOnly:true)},canUpdate:canUpdate)
         let host=NSHostingController(rootView:content)
         host.sizingOptions=[]
         home.contentViewController=host
-        let size=host.sizeThatFits(in:NSSize(width:432,height:600))
+        let size=host.sizeThatFits(in:NSSize(width:456,height:720))
         home.minSize=size
         if resize || !home.isVisible || home.frame.height < size.height || home.frame.width < size.width {
             var frame=previousFrame
@@ -487,8 +676,14 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         }
     }
 
+    var canUpdate:Bool {
+        current?.remembered == true && !installed && bundle.bundleURL.standardizedFileURL != destination.standardizedFileURL && bundle.bundleURL.path != "/Applications/CodeTinue.app"
+    }
     func install() {
-        guard !tearingDown,pending==nil else {return}
+        guard !tearingDown,pending==nil,current==nil || canUpdate else {return}
+        let updating=canUpdate
+        retry?.cancel()
+        temporaryPair=NSEvent.modifierFlags.contains(.option)
         comparing=false
         guard files.isExecutableFile(atPath:Channel.executable.path),
               bundle.url(forResource:"runtime",withExtension:"zip") != nil
@@ -502,8 +697,10 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
                 installed=true
             } catch {render(.copyFailed);return}
         }
+        if updating {render(.linked);return}
         render(.preparing)
         let channel=Channel()
+        channel.mode=temporaryPair ? "temporary":"remember"
         pending=channel
         do {
             try channel.start { [weak self,weak channel] stage,value in
@@ -515,8 +712,32 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
     func handle(_ channel:Channel,_ stage:String,_ value:String) {
         guard !tearingDown else {return}
         if current===channel {
+            if stage=="access" && channel.remembered {
+                channel.savingAccess=false
+                channel.accessError=true
+                if let mask=Int(value), (0...15).contains(mask) {
+                    channel.access=mask
+                    channel.accessError=false
+                }
+                if tab == .permissions {render(state,resize:true)}
+                return
+            }
+            if stage=="restored" {backoff=2;render(.linked);return}
+            if stage=="failed" && channel.remembered {render(.failed);return}
+            if stage=="remembered" {channel.lastSeen=Date();return}
             if stage=="activity" { channel.lastSeen=Date(); return }
             if ["closed","ended","failed"].contains(stage) {
+                if channel.remembered {
+                    if stage=="closed" {
+                        if Channel.storage("--status")=="empty" {
+                            current=nil
+                            hidePanel()
+                            render(.idle)
+                            _=Login.installed(false)
+                        } else {scheduleRestore()}
+                    }
+                    return
+                }
                 current=nil
                 if pending==nil {hidePanel();render(.idle)}
             }
@@ -532,19 +753,25 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
             guard value.range(of:#"^[0-9A-F]{6} [0-9A-F]{4}\z"#,options:.regularExpression) != nil else {endPair(.failed);return}
             comparing=true
             show(.approve,value,nil)
-        case "active":
-            guard let millis=Int64(value), millis>0 else {endPair(.failed);return}
-            channel.expires=Date(timeIntervalSince1970:Double(millis)/1000)
+        case "remembered","active":
+            if stage=="remembered" {
+                guard channel.mode=="remember",value.count==4 else {endPair(.failed);return}
+                channel.remembered=true
+                channel.label=value.uppercased()
+            } else {
+                guard let millis=Int64(value), millis>0 else {endPair(.failed);return}
+                channel.expires=Date(timeIntervalSince1970:Double(millis)/1000)
+            }
             channel.lastSeen=Date()
             guard channel.isAuthorized(at:channel.lastSeen) else {endPair(.expired);return}
             current?.stop()
             current=channel
             pending=nil
             inviteTime=nil
-            render(.linked)
+            render(channel.remembered && !Login.installed(true) ? .login:.linked)
             show(.active,"",nil)
-            DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self,weak channel] in
-                guard let self,let channel,self.current===channel,self.pending==nil else {return}
+            DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self,weak channel,weak completed=panel] in
+                guard let self,let completed,self.panel===completed,let channel,self.current===channel,self.pending==nil else {return}
                 self.hidePanel()
             }
         case "failed","closed","ended":
@@ -558,17 +785,22 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         panel=nil
     }
     func endPair(_ reason:HomeState?=nil,returnHome:Bool=true) {
+        let check=pending?.mode=="remember"
         pending?.stop()
         pending=nil
+        if check {scheduleRestore()}
         comparing=false
         inviteTime=nil
         hidePanel()
         render(reason ?? (current==nil ? .idle:.linked))
         if returnHome {reopen()}
     }
-    func uninstall() {
+    func uninstall(revokeOnly:Bool=false) {
         guard !tearingDown else {return}
+        retry?.cancel()
+        tab = .install
         tearingDown=true
+        let durable=current?.remembered==true || pending?.mode=="remember" || state == .storageFailed
         let sessions=[current,pending].compactMap{$0}
         pending=nil
         current=nil
@@ -576,10 +808,17 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
         render(.stopping)
         for channel in sessions {channel.stop()}
         DispatchQueue.global().async {
-            for channel in sessions {channel.task.waitUntilExit()}
+            for channel in sessions where channel.task.isRunning {channel.task.waitUntilExit()}
+            let cleared = !durable || Channel.storage("--forget") != nil
             DispatchQueue.main.async {
                 self.tearingDown=false
-                self.render(.removed)
+                if cleared {
+                    if durable {_=Login.installed(false)}
+                    self.render(revokeOnly ? .revoked:.removed)
+                } else {
+                    self.current=sessions.first
+                    self.render(.storageFailed)
+                }
             }
         }
     }
@@ -604,16 +843,27 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
             } else {self.endPair()}
         })
         card.resize={ [weak w] size in
-            guard let w else {return}
-            w.contentMinSize=size
+            guard step == .approve,let w,let host=w.contentViewController as? NSHostingController<FirstPairCard>,host.rootView.step == .approve,
+                  size.height>w.frame.height else {return}
             w.resizeCard(size)
         }
-        let host=NSHostingController(rootView:card)
-        host.sizingOptions=[]
-        w.contentViewController=host
+        let host:NSHostingController<FirstPairCard>
+        if let existing=w.contentViewController as? NSHostingController<FirstPairCard> {
+            host=existing
+            host.rootView=card
+        } else {
+            host=NSHostingController(rootView:card)
+            host.safeAreaRegions=[]
+            host.sizingOptions=[]
+            w.contentViewController=host
+        }
         let size=host.sizeThatFits(in:NSSize(width:500,height:1000))
-        w.contentMinSize=size
-        w.setContentSize(size)
+        if first {
+            w.minSize=size
+            w.setContentSize(size)
+        } else if step == .approve && size.height>w.frame.height {
+            w.resizeCard(size)
+        }
         if first {
             let screen=home.screen ?? NSScreen.screens.first(where:{$0.frame.contains(NSEvent.mouseLocation)})
             if let area=screen?.visibleFrame {
@@ -627,7 +877,7 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
     func windowShouldClose(_ sender:NSWindow)->Bool {
         if pending != nil {endPair(returnHome:false)}
         else if sender===panel {hidePanel()}
-        if sender===home {home.orderOut(nil)}
+        if sender===home {home.orderOut(nil);selectTab(.install)}
         return false
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {reopen();return true}
@@ -636,6 +886,10 @@ private final class LiveMac:NSObject,NSApplicationDelegate,NSWindowDelegate {
 
 @main private enum Desktop {
     @MainActor static func main() {
+        if let op=CommandLine.arguments.dropFirst().first,["--register-login","--remove-login"].contains(op) {
+            guard bundle.bundleURL.standardizedFileURL == destination.standardizedFileURL else {exit(1)}
+            exit(Login.configure(op=="--register-login") ? 0:1)
+        }
         app.setActivationPolicy(.accessory)
         let delegate=LiveMac()
         app.delegate=delegate

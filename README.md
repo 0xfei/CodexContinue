@@ -28,7 +28,7 @@
   &nbsp;
   <a href="docs/images/iphone-results.png"><img src="docs/images/iphone-results.png" width="17%" align="middle" alt="iPhone · 查看已完成成果"></a>
   &nbsp;
-  <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="38%" align="middle" alt="Mac · 已授权设备、上次通信和授权到期时间"></a>
+  <a href="docs/images/mac-devices.png"><img src="docs/images/mac-devices.png" width="38%" align="middle" alt="Mac · 已授权设备、长期授权和上次通信"></a>
   <br>
   <sub>iPhone 模拟器与 Mac · 示例数据 · 点击放大</sub>
 </p>
@@ -53,8 +53,9 @@ Mac 启动时跟随系统偏好语言，Linux 跟随当前终端。中文环境�
 
 ### Mac
 
-1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.7/CodeTinue-0.3.0-7-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
-2. 用 iPhone 扫码，核对两端确认码后点「允许连接」。共享当前用户各项目中受支持的会话。点菜单栏蜜蜂可重新扫码，点「卸载」撤销授权。
+1. 在 Apple 芯片 Mac（macOS 26+）登录 Codex 桌面端。[下载已公证的 Mac 版](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.9/CodeTinue-0.3.0-9-macos-arm64-notarized.zip)，解压后打开 App，点「安装」。
+2. 用 iPhone 扫码，核对两端确认码并点「允许连接」。默认长期配对，登录后自动恢复。临时使用可按住 Option 点「安装」。
+3. 点菜单栏蜜蜂，在「授权选项」管理权限，在「已授权设备」撤销。共享范围覆盖当前用户各项目中受支持的会话。
 
 ### Linux
 
@@ -68,7 +69,7 @@ Mac 启动时跟随系统偏好语言，Linux 跟随当前终端。中文环境�
 
 仅共享指定项目，默认只读。要发消息，加 `--allow-send`，仅限可信且没有其他客户端同时写入的项目。
 
-**如何使用**　打开任务看进度，本轮结束后可在支持的会话里追问，使用原 Codex 账户和额度。二维码 2 分钟内有效，共享最长 30 分钟。
+**如何使用**　打开任务看进度或追问。Mac 可单独授权向能直连的进行中会话追加需求，默认关闭。无法直连时请等本轮结束。二维码有效期 2 分钟，Mac 临时连接和 Linux 预发布版最长连接 30 分钟。
 
 **隐私与连接**　电脑需能使用 Codex，首次连接需能访问中继。中继可见 IP、时间和流量大小。切网超时可点「重试」。撤销不会删除手机已保存的副本。[隐私](PRIVACY.md) · [安全](SECURITY.md)
 
@@ -89,7 +90,7 @@ Mac 启动时跟随系统偏好语言，Linux 跟随当前终端。中文环境�
   &nbsp;
   <a href="docs/images/iphone-tasks-en.png"><img src="docs/images/iphone-tasks-en.png" width="21%" align="middle" alt="iPhone · Active tasks and suggested follow-ups"></a>
   &nbsp;
-  <a href="docs/images/mac-devices-en.png"><img src="docs/images/mac-devices-en.png" width="47%" align="middle" alt="Mac · Authorized devices, last activity and expiry"></a>
+  <a href="docs/images/mac-devices-en.png"><img src="docs/images/mac-devices-en.png" width="47%" align="middle" alt="Mac · Authorized devices, persistent pairing and last activity"></a>
   <br>
   <sub>Sample data · iOS Simulator and Mac. Click to enlarge.</sub>
 </p>
@@ -114,8 +115,9 @@ Mac uses your preferred language at launch. Linux follows the current terminal l
 
 ### Mac
 
-1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.7/CodeTinue-0.3.0-7-macos-arm64-notarized.zip), unzip it, open it and click **Install**.
-2. Scan with your iPhone. If the codes match, click **Allow connection**. Sharing covers eligible sessions across your projects. Click the menu bar bee to pair again or click **Uninstall** to revoke access.
+1. Sign in to Codex on an Apple silicon Mac running macOS 26+. [Download the notarized app](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.9/CodeTinue-0.3.0-9-macos-arm64-notarized.zip), unzip it, open it and click **Install**.
+2. Scan with your iPhone and compare both codes. Click **Allow connection** to stay paired across logins. Option-click **Install** for a temporary connection.
+3. Click the menu bar bee to change **Permissions** or revoke access under **Authorized devices**. Sharing covers eligible sessions across your projects.
 
 ### Linux
 
@@ -129,13 +131,13 @@ Mac uses your preferred language at launch. Linux follows the current terminal l
 
 Only the selected project is shared, read-only by default. Add `--allow-send` only for a trusted project with no other writers.
 
-**Using CodeTinue** · Track progress and reply in eligible threads after a turn ends. Replies use your Codex account and quota. QR codes expire after 2 minutes. Sharing lasts up to 30 minutes.
+**Using CodeTinue** · Check progress and reply in eligible threads. On Mac, follow-ups to active desktop turns require a direct connection and explicit permission, off by default. Otherwise wait for the turn to finish. QR codes expire after 2 minutes. Temporary Mac connections and the Linux prerelease last up to 30 minutes.
 
 **Privacy and connectivity** · Pairing requires a reachable relay. Relays can see IP addresses, timing and traffic volume. Tap **Retry** after a network timeout. Revoking access won’t erase saved copies on your phone. [Privacy](PRIVACY.md) · [Security](SECURITY.md)
 
 ---
 
-[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.7) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.7/CodeTinue-0.3.0-7-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.4)
+[Mac 预发布版 / Mac prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-mac.9) · [Mac SHA-256](https://github.com/0xfei/CodexContinue/releases/download/v0.3.0-mac.9/CodeTinue-0.3.0-9-macos-arm64-notarized.zip.sha256) · [Linux 预发布版 / Linux prerelease](https://github.com/0xfei/CodexContinue/releases/tag/v0.3.0-linux.4)
 
 [工作原理 / Architecture](docs/architecture.md) · [自行构建 / Build](BUILD.md) · [参与贡献 / Contributing](CONTRIBUTING.md)
 

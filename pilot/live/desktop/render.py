@@ -15,6 +15,7 @@ with tempfile.TemporaryDirectory() as folder:
     code=code[:code.index("    @objc func reopen()")]+"    @objc func reopen() {}\n"+code[code.index("    func show(_ step:Step"):]
     assert "orderFrontRegardless" not in code and "app.activate(" not in code and "makeKeyAndOrderFront" not in code
     code=code.replace("        card.resize=", "        if previewExpanded {card=FirstPairCard(step:step,value:value,qr:image,action:{_ in},expanded:true)}\n        card.resize=")
+    code=code.replace("if let existing=w.contentViewController as?", "if !previewExpanded,let existing=w.contentViewController as?")
     preview.write_text(code+(HERE/"Render.swift").read_text())
     contents=tmp/"Preview.app/Contents"
     assets=contents/"Resources"

@@ -10,7 +10,8 @@ linux/feed_linux_test.go linux/live_linux_test.go linux/README.md linux/build.sh
 linux/source.py linux/tests/README.md linux/tests/stage.sh linux/tests/lab.py
 internal/guidance/guard.go internal/pair/wire.go internal/link/link.go
 internal/link/region.go internal/link/localregion.go pilot/live/wire/wire.go
-pilot/live/mac/main.go pilot/live/mac/loop.go pilot/live/mac/region.go pilot/live/mac/name.go
+pilot/live/mac/main.go pilot/live/mac/remember.go internal/livegrant/store.go internal/livegrant/file.go
+pilot/live/mac/loop.go pilot/live/mac/region.go pilot/live/mac/name.go
 scripts/notices.py scripts/tags.py
 linux/tests/shared.py
 """

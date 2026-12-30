@@ -33,6 +33,12 @@ func fixture(t *testing.T, kind Kind) (time.Time, Current, Offer, Action, []byte
 		c.Idle = true
 		c.ReadResult = true
 		c.ConfirmSuggestion = true
+	case Steer:
+		c.CanSteer = true
+		c.SendImage = true
+		a.ImageSHA256 = "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
+		a.Text = "核对这张图"
+		o.Preview = a.Text
 	case Text:
 		c.Idle = true
 		c.ReadResult = true
@@ -49,7 +55,7 @@ func fixture(t *testing.T, kind Kind) (time.Time, Current, Offer, Action, []byte
 }
 
 func TestActionBinding(t *testing.T) {
-	for _, kind := range []Kind{Continue, Text, Allow, Decline} {
+	for _, kind := range []Kind{Continue, Text, Steer, Allow, Decline} {
 		t.Run(string(kind), func(t *testing.T) {
 			now, c, o, a, sig := fixture(t, kind)
 			if err := Check(now, c, o, a, sig); err != nil {
@@ -70,11 +76,13 @@ func TestActionBinding(t *testing.T) {
 				"wrong state":         func(c *Current, _ *Offer, _ *Action) { c.Idle = !c.Idle },
 				"new command":         func(_ *Current, _ *Offer, a *Action) { a.CommandID = "again" },
 				"changed preview":     func(_ *Current, o *Offer, _ *Action) { o.Preview += "!" },
+				"changed photo":       func(_ *Current, _ *Offer, a *Action) { a.ImageSHA256 = "ab" },
 				"changed instruction": func(_ *Current, _ *Offer, a *Action) { a.Text += "!" },
 				"different pending":   func(c *Current, _ *Offer, _ *Action) { c.PendingRef = "new" },
 				"new challenge":       func(_ *Current, o *Offer, _ *Action) { o.Challenge = "new" },
 				"unknown":             func(_ *Current, _ *Offer, a *Action) { a.Kind = "cancel" },
 				"wrong grant": func(c *Current, _ *Offer, _ *Action) {
+					c.CanSteer = false
 					c.SendText = kind != Text
 					c.ConfirmSuggestion = kind != Continue
 					c.ApproveOnce = false

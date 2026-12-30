@@ -15,11 +15,13 @@ The selected project name, thread names, status, timestamps, progress and latest
 | 发现 | 从本地 Codex SQLite 索引筛选最近一天更新的未归档桌面会话，最多检查 80 条，读取日志尾部 | 任务名称、状态、进度、时间、最多 16 项完成成果和可用的用量信息。已授权且支持用量查询的手机可按需读取 Mac 的系统电脑名称 |
 | 文字及媒体 | 选取当前轮次进展、回答及其中支持的文件与 HTTPS 引用。短摘要可以继续请求较长正文 | 部分进展历史、成果、建议、图片和视频预览。兼容手机可请求原图、音视频、文档或 HTTPS 下载地址，访问外部地址时目标网站可见请求。不提供任意目录浏览或完整日志下载 |
 | 消息 | 校验设备签名、目标和有效期，通过本地 Codex 提交。消息按原账户及项目的正常规则处理，可能触发工具调用 | 当前任务状态、提交回执和新成果。已进入 Codex 的内容可能保留在原会话 |
-| 连接 | 配对信息驻留于进程，使用临时目录记录本次操作回执、处理视频。正常结束后清理临时目录 | 邀请有效期约 2 分钟，连接从本次服务启动起最长 30 分钟。手机可保留已经同步的内容 |
+| 连接 | 长期配对材料保存在本机钥匙串，应用支持目录保留安装标记。登录项负责恢复。临时目录用于操作回执与视频处理 | 邀请有效期约 2 分钟。长期配对可续期，临时连接最长 30 分钟。手机可保留已同步内容 |
+
+长期配对默认允许查看和继续已完成的会话。向进行中的桌面会话追加需求和沿用其自动审批设置需在 Mac 分别开启。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
 
 CodeTinue 没有自建账号或任务同步服务。公共目录或中继可见 IP 地址、时间和流量大小。Mac 的「卸载」阻止此版本的新操作，不会删除手机副本、取消已在执行的 Codex 工作或撤销独立旧版授权。异常退出可能留下临时文件。[实现入口](docs/architecture.md)
 
-All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
+Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. Viewing and continuing completed threads are enabled by default. Sending to active desktop threads and using their automatic review settings require separate consent. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
 
 ### Mac 索引读取 / Mac index access
 

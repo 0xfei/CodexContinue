@@ -10,12 +10,17 @@ import (
 )
 
 func region() (*tailcfg.DERPRegion, error) {
-	id := tailcfg.DERPRegionID(-1)
+	return resolveRegion(-1)
+}
+func resolveRegion(id tailcfg.DERPRegionID) (*tailcfg.DERPRegion, error) {
 	ci := tc.ConnInfo{RegionID: id}
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
 	if e := ci.Expand(ctx, tc.ExpandForServer); e != nil {
 		return nil, e
+	}
+	if len(ci.Region) == 0 || (id > 0 && ci.Region[0].RegionID != id) {
+		return nil, context.Canceled
 	}
 	return ci.Region[0], nil
 }

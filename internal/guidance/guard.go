@@ -19,6 +19,7 @@ type Kind string
 const (
 	Continue Kind = "continue"
 	Text     Kind = "text"
+	Steer    Kind = "steer"
 	Allow    Kind = "allow"
 	Decline  Kind = "decline"
 )
@@ -33,10 +34,11 @@ type Target struct {
 
 type Action struct {
 	Target
-	CommandID string `json:"commandId"`
-	ActionRef string `json:"actionRef"`
-	Kind      Kind   `json:"kind"`
-	Text      string `json:"text,omitempty"`
+	CommandID   string `json:"commandId"`
+	ActionRef   string `json:"actionRef"`
+	Kind        Kind   `json:"kind"`
+	Text        string `json:"text,omitempty"`
+	ImageSHA256 string `json:"imageSHA256,omitempty"`
 }
 
 // Offer is an immutable, server-held confirmation. Preview is the exact
@@ -59,6 +61,7 @@ type Current struct {
 	Host, Owner, Connection, Slot, PendingRef            string
 	Online, Idle                                         bool
 	ReadResult, ConfirmSuggestion, SendText, ApproveOnce bool
+	CanSteer, SendImage                                  bool
 	// The owner only sets these for fully representable requests. Never
 	// turn "cancel", session grants or policy amendments into these choices.
 	CanAllow, CanDecline bool
@@ -78,6 +81,10 @@ func Digest(o Offer, a Action) [32]byte {
 		a.ActionRef, o.Challenge, a.CommandID, string(a.Kind), o.Preview, a.Text} {
 		buf = binary.BigEndian.AppendUint32(buf, uint32(len(field)))
 		buf = append(buf, field...)
+	}
+	if a.ImageSHA256 != "" {
+		buf = binary.BigEndian.AppendUint32(buf, uint32(len(a.ImageSHA256)))
+		buf = append(buf, a.ImageSHA256...)
 	}
 	return sha256.Sum256(buf)
 }
@@ -110,7 +117,19 @@ func Check(now time.Time, c Current, o Offer, a Action, sig []byte) error {
 			return ErrDenied
 		}
 	}
+	if a.ImageSHA256 != "" && (!c.SendImage || len(a.ImageSHA256) != 64 ||
+		(a.Kind != Text && a.Kind != Steer)) {
+		return ErrDenied
+	}
+	content := a.Text
+	if content == "" && a.ImageSHA256 != "" {
+		content = "image:" + a.ImageSHA256
+	}
 	switch a.Kind {
+	case Steer:
+		if !c.CanSteer || c.Idle || c.PendingRef != "" || o.RequestRef != "" || content != o.Preview {
+			return ErrDenied
+		}
 	case Continue, Text:
 		if !c.ReadResult || !c.Idle || c.PendingRef != "" || o.RequestRef != "" {
 			return ErrDenied
@@ -118,7 +137,7 @@ func Check(now time.Time, c Current, o Offer, a Action, sig []byte) error {
 		if a.Kind == Continue && (!c.ConfirmSuggestion || a.Text != "") {
 			return ErrDenied
 		}
-		if a.Kind == Text && (!c.SendText || a.Text != o.Preview) {
+		if a.Kind == Text && (!c.SendText || content != o.Preview) {
 			return ErrDenied
 		}
 	case Allow, Decline:
