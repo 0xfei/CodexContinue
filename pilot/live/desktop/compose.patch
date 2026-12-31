@@ -1,0 +1,303 @@
+--- a/main.go
++++ b/main.go
+@@ -13,6 +13,7 @@
+ 	"io"
+ 	"net"
+ 	"os"
++	"reflect"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -35,7 +36,7 @@
+ type nextTurnOwner interface {
+ 	project(*Gate, ownerReply)
+ 	target(*Gate, g.Action) *w.View
+-	apply(*Gate, g.Action, []byte) string
++	apply(*Gate, g.Action, []byte, ...[]byte) string
+ 	submitCompleted(*Gate, event) string
+ 	completionResponse(string, string) w.Response
+ 	receipt(string) string
+@@ -59,6 +60,9 @@
+ 	Text         string
+ 	Expires      int64
+ 	Photo        []byte         `json:",omitempty"`
++	Photos       [][]byte       `json:",omitempty"`
++	Model        string         `json:",omitempty"`
++	Effort       string         `json:",omitempty"`
+ 	ActionRef    string         `json:",omitempty"`
+ 	Selected     *desktopTarget `json:",omitempty"`
+ }
+@@ -112,6 +116,7 @@
+ 	next        nextTurnOwner
+ 	questions   bool
+ 	queues      bool
++	compose     bool
+ 	accessEpoch string
+ 	slot        desktopSlot
+ 	enrollment  *enrollment
+@@ -148,7 +153,7 @@
+ 	if err != nil || len(line) < 2 || pair.Decode(line[:len(line)-1], req) != nil {
+ 		return false
+ 	}
+-	return len(line) <= 32769 || (req.Op == "commit" && len(req.Photo) > 0 && len(req.Photo) <= maxPhoto)
++	return len(line) <= 32769 || (req.Op == "commit" && len(req.Photo) > 0 && len(req.Photo) <= maxPhoto) || (req.Op == "commit" && len(req.Photo) == 0 && len(req.Photos) > 0 && photoBytes(req.Photos) <= maxPhotos)
+ }
+ 
+ func validPhoto(data []byte, digest string) bool {
+@@ -264,7 +269,7 @@
+ 	if !s.paired || s.candidate != k || q.Token != "" || len(q.Public) != 0 {
+ 		return status("denied")
+ 	}
+-	if len(q.Photo) != 0 && q.Op != "commit" {
++	if (len(q.Photo) != 0 || len(q.Photos) != 0) && q.Op != "commit" {
+ 		return status("denied")
+ 	}
+ 	inputCode := ""
+@@ -311,6 +316,21 @@
+ 			return result
+ 		}
+ 	}
++	if q.Op == "compose" {
++		if q.Command != nil || len(q.ID) != 32 || !s.inputs || !s.queues || s.durable == nil {
++			return status("denied")
++		}
++		r := s.call(event{Op: "compose", ID: q.ID})
++		if r.Status == "ok" {
++			s.compose = true
++		}
++		return w.Response{Status: r.Status, Code: func() string {
++			if r.Status == "ok" {
++				return "compose-1"
++			}
++			return ""
++		}(), Body: r.Body}
++	}
+ 	if (q.Op == "history" || q.Op == "block" || q.Op == "piece" || q.Op == "prefix" || q.Op == "clip" || q.Op == "cover" || q.Op == "tiny") && len(q.ID) >= 32 && len(q.ID) <= 40 {
+ 		r := s.call(event{Op: q.Op, ID: q.ID})
+ 		return w.Response{Status: r.Status, Body: r.Body, Images: r.Images}
+@@ -351,7 +371,7 @@
+ 	if attachDesktop != nil && (inputFeed || steering || answering) {
+ 		read.Value = "input-1"
+ 	}
+-	queueAction := q.Op != "read" && q.Command != nil && (q.Command.Kind == g.Queue || q.Command.Kind == g.Replace || q.Command.Kind == g.Cancel)
++	queueAction := q.Op != "read" && q.Command != nil && (q.Command.Kind == g.Queue || q.Command.Kind == g.Enqueue || q.Command.Kind == g.Replace || q.Command.Kind == g.Cancel)
+ 	if queueAction && (!s.queues || !s.inputs || s.next == nil || access&accessContinue == 0) {
+ 		return status("denied")
+ 	}
+@@ -445,6 +465,12 @@
+ 		return status("denied")
+ 	}
+ 	a := *q.Command
++	if (a.Model != "" || a.Effort != "" || len(a.ImageSHA256s) > 0) && (!s.inputs || !s.compose) {
++		return status("denied")
++	}
++	if (a.Model != "" || a.Effort != "") && a.Kind != g.Text {
++		return status("denied")
++	}
+ 	// Bind both signature steps to the same local thread, turn, files and policy.
+ 	// The phone never supplies the destination of a desktop handoff.
+ 	doneKey := ""
+@@ -475,7 +501,7 @@
+ 	if access&accessContinue == 0 && a.Kind != g.Steer {
+ 		return status("denied")
+ 	}
+-	if a.ImageSHA256 != "" && (!s.inputs || (a.Kind != g.Text && a.Kind != g.Steer && a.Kind != g.Queue && a.Kind != g.Replace) || len(a.ImageSHA256) != 64) {
++	if a.ImageSHA256 != "" && (!s.inputs || (a.Kind != g.Text && a.Kind != g.Steer && a.Kind != g.Queue && a.Kind != g.Enqueue && a.Kind != g.Replace) || len(a.ImageSHA256) != 64) {
+ 		return status("denied")
+ 	}
+ 	if answering {
+@@ -569,6 +595,9 @@
+ 	if preview == "" && a.ImageSHA256 != "" {
+ 		preview = "image:" + a.ImageSHA256
+ 	}
++	if preview == "" && len(a.ImageSHA256s) > 0 {
++		preview = "images:" + strings.Join(a.ImageSHA256s, ",")
++	}
+ 	if preview == "" || len(preview) > 4096 {
+ 		return status("denied")
+ 	}
+@@ -586,24 +615,24 @@
+ 			ActionRef: a.ActionRef, Challenge: pair.Random(24), Expires: ends, Preview: preview, Kind: a.Kind, RequestRef: live.PendingRef}
+ 		return w.Response{Status: "sign", Proof: &w.Challenge{Nonce: s.offer.Challenge, Host: s.offer.Host, Expires: ends.UnixMilli(), Preview: preview}}
+ 	}
+-	if doneKey != s.pendingDone || a != s.pending || preview != s.offer.Preview || g.Check(time.Now(), live, s.offer, a, q.Signature) != nil {
++	if doneKey != s.pendingDone || !reflect.DeepEqual(a, s.pending) || preview != s.offer.Preview || g.Check(time.Now(), live, s.offer, a, q.Signature) != nil {
+ 		return status("expired")
+ 	}
+-	if !validPhoto(q.Photo, a.ImageSHA256) {
++	if !validPhoto(q.Photo, a.ImageSHA256) || !validPhotos(q.Photos, a.ImageSHA256s) || len(q.Photo) > 0 && len(q.Photos) > 0 {
+ 		return status("denied")
+ 	}
+ 	exp := s.offer.Expires.UnixMilli()
+ 	s.offer = g.Offer{}
+ 	s.pending = g.Action{}
+ 	if queueAction {
+-		return status(s.next.apply(s, a, q.Photo))
++		return status(s.next.apply(s, a, q.Photo, q.Photos...))
+ 	}
+ 	message := preview
+-	if a.ImageSHA256 != "" {
++	if a.ImageSHA256 != "" || len(a.ImageSHA256s) > 0 {
+ 		message = a.Text
+ 	}
+ 	ev := event{Op: "submit", ID: a.CommandID, Revision: v.Revision, Kind: a.Kind,
+-		Text: message, Expires: exp, Photo: q.Photo, ActionRef: a.ActionRef}
++		Text: message, Expires: exp, Photo: q.Photo, Photos: q.Photos, Model: a.Model, Effort: a.Effort, ActionRef: a.ActionRef}
+ 	if answering {
+ 		ev.QueueAccess = access
+ 		if desktop != nil && reply.View.Current != nil {
+@@ -646,7 +675,7 @@
+ 			limit := 32768
+ 			s.mu.Lock()
+ 			if s.paired && k == s.candidate && s.inputs {
+-				limit += maxPhoto * 4 / 3
++				limit += maxPhotos*4/3 + 4096
+ 			}
+ 			s.mu.Unlock()
+ 			if !ok || !readRequest(c, limit, &req) {
+--- a/guard.go
++++ b/guard.go
+@@ -21,6 +21,7 @@
+ 	Text     Kind = "text"
+ 	Steer    Kind = "steer"
+ 	Queue    Kind = "queue"
++	Enqueue  Kind = "enqueue"
+ 	Replace  Kind = "replace"
+ 	Cancel   Kind = "cancel"
+ 	Allow    Kind = "allow"
+@@ -38,11 +39,14 @@
+ 
+ type Action struct {
+ 	Target
+-	CommandID   string `json:"commandId"`
+-	ActionRef   string `json:"actionRef"`
+-	Kind        Kind   `json:"kind"`
+-	Text        string `json:"text,omitempty"`
+-	ImageSHA256 string `json:"imageSHA256,omitempty"`
++	CommandID    string   `json:"commandId"`
++	ActionRef    string   `json:"actionRef"`
++	Kind         Kind     `json:"kind"`
++	Text         string   `json:"text,omitempty"`
++	ImageSHA256  string   `json:"imageSHA256,omitempty"`
++	Model        string   `json:"model,omitempty"`
++	Effort       string   `json:"effort,omitempty"`
++	ImageSHA256s []string `json:"imageSHA256s,omitempty"`
+ }
+ 
+ // Offer is an immutable, server-held confirmation. Preview is the exact
+@@ -92,6 +96,18 @@
+ 		buf = binary.BigEndian.AppendUint32(buf, uint32(len(a.ImageSHA256)))
+ 		buf = append(buf, a.ImageSHA256...)
+ 	}
++	if a.Model != "" || a.Effort != "" || len(a.ImageSHA256s) > 0 {
++		buf = append(buf, []byte("cc-compose-1\x00")...)
++		for _, field := range []string{a.Model, a.Effort} {
++			buf = binary.BigEndian.AppendUint32(buf, uint32(len(field)))
++			buf = append(buf, field...)
++		}
++		buf = binary.BigEndian.AppendUint32(buf, uint32(len(a.ImageSHA256s)))
++		for _, field := range a.ImageSHA256s {
++			buf = binary.BigEndian.AppendUint32(buf, uint32(len(field)))
++			buf = append(buf, field...)
++		}
++	}
+ 	return sha256.Sum256(buf)
+ }
+ 
+@@ -124,15 +140,33 @@
+ 		}
+ 	}
+ 	if a.ImageSHA256 != "" && (!c.SendImage || len(a.ImageSHA256) != 64 ||
+-		(a.Kind != Text && a.Kind != Steer && a.Kind != Queue && a.Kind != Replace)) {
+-		return ErrDenied
++		(a.Kind != Text && a.Kind != Steer && a.Kind != Queue && a.Kind != Enqueue && a.Kind != Replace)) {
++		return ErrDenied
++	}
++	if a.Model != "" || a.Effort != "" {
++		if a.Kind != Text || len(a.Model) > 128 || len(a.Effort) > 32 {
++			return ErrDenied
++		}
++	}
++	if len(a.ImageSHA256s) > 0 {
++		if !c.SendImage || a.ImageSHA256 != "" || len(a.ImageSHA256s) > 4 || (a.Kind != Text && a.Kind != Steer && a.Kind != Queue && a.Kind != Enqueue && a.Kind != Replace) {
++			return ErrDenied
++		}
++		for _, h := range a.ImageSHA256s {
++			if len(h) != 64 || strings.Trim(h, "0123456789abcdef") != "" {
++				return ErrDenied
++			}
++		}
+ 	}
+ 	content := a.Text
+ 	if content == "" && a.ImageSHA256 != "" {
+ 		content = "image:" + a.ImageSHA256
+ 	}
++	if content == "" && len(a.ImageSHA256s) > 0 {
++		content = "images:" + strings.Join(a.ImageSHA256s, ",")
++	}
+ 	switch a.Kind {
+-	case Queue, Replace, Cancel:
++	case Queue, Enqueue, Replace, Cancel:
+ 		if c.QueueAction != a.Kind || !c.ReadResult || !c.SendText || c.Idle || c.PendingRef != "" || o.RequestRef != "" {
+ 			return ErrDenied
+ 		}
+--- a/remember.go
++++ b/remember.go
+@@ -139,6 +139,7 @@
+ 	s.questions = false
+ 	s.slot = desktopSlot{}
+ 	s.queues = false
++	s.compose = false
+ 	if s.stopped && s.next != nil {
+ 		s.next.pause(s, true)
+ 	}
+--- a/wire.go
++++ b/wire.go
+@@ -64,7 +64,8 @@
+ 	Public    []byte
+ 	Command   *g.Action
+ 	Signature []byte
+-	Photo     []byte `json:",omitempty"`
++	Photo     []byte   `json:",omitempty"`
++	Photos    [][]byte `json:",omitempty"`
+ 	ID        string
+ }
+ type Video struct {
+@@ -136,15 +137,21 @@
+ 	ActionRef string `json:"actionRef"`
+ }
+ 
++type FIFO struct {
++	Append   *Queue `json:",omitempty"`
++	Items    []Queue
++	MaxCount int
++}
+ type Row struct {
++	FIFO      *FIFO      `json:",omitempty"`
+ 	Questions []Question `json:",omitempty"`
+ 	// Read-only presentation identities, independent of action capabilities.
+ 	Conversation string  `json:",omitempty"`
+ 	Round        string  `json:",omitempty"`
+-	Queue     *Queue     `json:",omitempty"`
+-	History   string     `json:",omitempty"`
+-	Updated   int64      `json:",omitempty"`
+-	Videos    []Video    `json:",omitempty"`
++	Queue        *Queue  `json:",omitempty"`
++	History      string  `json:",omitempty"`
++	Updated      int64   `json:",omitempty"`
++	Videos       []Video `json:",omitempty"`
+ 	g.Target
+ 	ActionRef                                            string `json:"actionRef"`
+ 	Title, Project, Summary, Detail, Suggestion, Blocked string
+--- a/desktop_darwin.go
++++ b/desktop_darwin.go
+@@ -309,6 +309,9 @@
+ 	if len(ev.Photo) > 0 {
+ 		input = append(input, map[string]string{"type": "image", "url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(ev.Photo)})
+ 	}
++	for _, photo := range ev.Photos {
++		input = append(input, map[string]string{"type": "image", "url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(photo)})
++	}
+ 	deadline := time.Now().Add(3 * time.Second)
+ 	if exp := time.UnixMilli(ev.Expires); exp.Before(deadline) {
+ 		deadline = exp

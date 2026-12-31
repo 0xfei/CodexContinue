@@ -1,6 +1,8 @@
-"""Mac next-turn queue. The Gate owns authorization and scheduling.
-Codex has no conditional enqueue or server-side TTL. Never resume another
-writer, start a queue manually or retry an add.
+"""Mac development build only. One observed handoff to the existing owner.
+
+The localtest Gate owns authorization, signatures, cancellation and scheduling.
+Codex has no conditional enqueue or server-side TTL. Do not enable in public
+builds. Never resume another writer, start a queue manually or retry an add.
 """
 import datetime
 import hashlib
@@ -187,6 +189,9 @@ class NativeQueue:
         self.key=None
 
     def finish(self,state):
+        if state=="completed" and getattr(self,"seen",False) and getattr(self,"next",None):
+            self.bridge.completed[self.ident]=(self.tid,self.next)
+
         if self.client:
             c,self.client=self.client,None
             try:c.close()
@@ -242,7 +247,7 @@ class NativeQueue:
             self.device=version[:2]
             self.offset=version[2]
             self.text=digest(ev["Text"]) if ev["Text"] else None
-            self.image=digest(ev["Photo"]) if ev.get("Photo") else None
+            self.images=[digest(v) for v in ([ev["Photo"]] if ev.get("Photo") else ev.get("Photos") or [])]
             self.next=None
             self.seen=False
             self.deadline=time.monotonic()+20
@@ -266,7 +271,7 @@ class NativeQueue:
                 if not uri.startswith("data:image/jpeg;base64,"):return False
                 images.append(digest(uri.partition(",")[2]))
             else:return False
-        return text==([self.text] if self.text else []) and images==([self.image] if self.image else [])
+        return text==([self.text] if self.text else []) and images==self.images
 
     def observe(self):
         try:

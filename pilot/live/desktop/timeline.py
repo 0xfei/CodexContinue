@@ -14,6 +14,9 @@ ERRORS = (ValueError, OSError, RuntimeError, TypeError, KeyError, IndexError, At
 SKIP = ("<send_user_message_question_reply>", "<environment_context>", "<instructions>",
         "# AGENTS.md instructions", "<codex_delegation>", "<system_reminder>")
 IMAGE = re.compile(r"^data:image/(?:png|jpeg|webp|heic);base64,")
+# Only the outer rollout envelope. Never treat a nested replacement_history
+# message (or a string inside an ordinary event) as a timeline event.
+COMPACTED = re.compile(rb'^\s*\{\s*(?:"timestamp"\s*:\s*"[^"\\]*"\s*,\s*)?"type"\s*:\s*"compacted"\s*[,}]')
 
 
 def handles(op, key):
@@ -60,6 +63,10 @@ def record(fd, offset, length):
     head = os.pread(fd, min(length, 512), offset)
     if not head.strip() and length <= 512:
         return
+    # Compaction replaces the model's context, not the visible task lifecycle.
+    # Skip large summaries without decoding or retaining their private contents.
+    if COMPACTED.match(head):
+        return
     # Other user-role entries include injected context, not verified prompts.
     if b'"response_item"' in head[:140]:
         if b'"assistant"' not in head or length > 300000:
@@ -83,13 +90,13 @@ def record(fd, offset, length):
             return
         p = dict(type="agent_message", phase=p["phase"], turn_id=p.get("turn_id"),
                  message="\n".join(x["text"] for x in p["content"] if x.get("type") == "output_text"))
-    elif obj["type"] == "compacted":
-        raise ValueError("compacted boundary")
     elif obj["type"] != "event_msg":
         return
     kind = p.get("type")
-    if kind in ("thread_rolled_back", "context_compacted", "thread_rollback"):
+    if kind in ("thread_rolled_back", "thread_rollback"):
         raise ValueError("branch boundary")
+    if kind == "context_compacted":
+        return
     if kind == "item_completed" and p.get("item", {}).get("type") != "UserMessage":
         return
     if kind not in library.BOUNDARIES and kind not in ("item_completed", "user_message", "agent_message"):
@@ -393,14 +400,18 @@ class Reader:
             version = lib.watched.get(path)
             if not version or library.file_version(path) != version:
                 raise ValueError("outdated projection")
-            idx = self.active.pop(ident,None)
-            if not idx or idx.path != path or idx.cwd != cwd:
-                idx = Index(scope,src)
             with open(path,"rb",opener=lambda name,flags:os.open(name,flags|os.O_NOFOLLOW)) as stream:
                 fd = stream.fileno()
                 stat = os.fstat(fd)
                 if (stat.st_dev,stat.st_ino,stat.st_size) != version[:3]:
                     raise ValueError("rotated")
+                # Leave the last verified index in place while a record is being
+                # written. Return no stale page and recheck the edge on retry.
+                if not stat.st_size or os.pread(fd,1,stat.st_size-1) != b"\n":
+                    return dict(Status="expired")
+                idx = self.active.pop(ident,None)
+                if not idx or idx.path != path or idx.cwd != cwd:
+                    idx = Index(scope,src)
                 idx.refresh(fd,version,turn)
                 if op == "history":
                     result = idx.page(fd,row,cursor,now)

@@ -18,13 +18,16 @@ import (
 type savedTurn struct {
 	Offer  w.Queue
 	Photo  []byte
+	Photos [][]byte
 	Until  int64
 	Access int
 }
 type outbox struct {
-	At       int64
-	Pending  map[string]savedTurn
-	Receipts map[string]string
+	At            int64
+	Pending       map[string]savedTurn
+	Receipts      map[string]string
+	Waiting       map[string][]savedTurn
+	Conversations map[string]string
 }
 
 func init() {
@@ -77,8 +80,26 @@ func saveOutbox(s *Gate, q *nextTurns) error {
 			data.Receipts[id] = "paused"
 			continue
 		}
-		data.Pending[ref] = savedTurn{t.public, t.photo, t.deadline.UnixMilli(), t.access}
+		data.Pending[ref] = savedTurn{Offer: t.public, Photo: t.photo, Photos: t.photos, Until: t.deadline.UnixMilli(), Access: t.access}
 		data.Receipts[id] = "queued"
+	}
+	data.Waiting = make(map[string][]savedTurn)
+	data.Conversations = make(map[string]string)
+	for key, tr := range q.trains {
+		if _, ok := data.Pending[key]; !ok {
+			for _, t := range tr.Waiting {
+				data.Receipts[t.public.CommandID] = "paused"
+			}
+			continue
+		}
+		data.Conversations[key] = tr.Conversation
+		for _, t := range tr.Waiting {
+			if t.public.State != "queued" {
+				continue
+			}
+			data.Waiting[key] = append(data.Waiting[key], savedTurn{Offer: t.public, Photo: t.photo, Photos: t.photos, Until: t.deadline.UnixMilli(), Access: t.access})
+			data.Receipts[t.public.CommandID] = "queued"
+		}
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
@@ -142,7 +163,7 @@ func restoreOutbox(s *Gate) {
 		if len(key) != 64 || p.State != "queued" || q.receipts[p.CommandID] != "queued" ||
 			data.At > now.UnixMilli() || !now.Before(until) || until.Sub(now) > 30*time.Minute ||
 			!validAccess(saved.Access) || saved.Access&accessContinue == 0 || saved.Access&^s.rights() != 0 ||
-			len(saved.Photo) > maxPhoto || p.HasPhoto != (len(saved.Photo) > 0) {
+			len(saved.Photo) > maxPhoto || !storedPhotos(saved.Photos) || len(saved.Photo) > 0 && len(saved.Photos) > 0 || p.HasPhoto != (len(saved.Photo) > 0 || len(saved.Photos) > 0) {
 			q.receipts[p.CommandID] = "paused"
 			q.dirty = true
 			continue
@@ -150,7 +171,26 @@ func restoreOutbox(s *Gate) {
 		if until.After(s.until) {
 			s.until = until
 		}
-		q.entries[key] = &queuedTurn{public: p, photo: saved.Photo, access: saved.Access, deadline: until, binding: s.grantID, generation: s.generation()}
+		q.entries[key] = &queuedTurn{public: p, photo: saved.Photo, photos: saved.Photos, access: saved.Access, deadline: until, binding: s.grantID, generation: s.generation()}
+	}
+	q.trains = make(map[string]*train)
+	for key, items := range data.Waiting {
+		if q.entries[key] == nil || len(items) > 7 {
+			for _, item := range items {
+				q.receipts[item.Offer.CommandID] = "paused"
+			}
+			continue
+		}
+		tr := &train{Conversation: data.Conversations[key]}
+		for _, item := range items {
+			until := time.UnixMilli(item.Until)
+			if item.Offer.State != "queued" || q.receipts[item.Offer.CommandID] != "queued" || !now.Before(until) || until.Sub(now) > 30*time.Minute || !validAccess(item.Access) || item.Access&accessContinue == 0 || item.Access&^s.rights() != 0 || !storedPhotos(item.Photos) || len(item.Photo) > maxPhoto || len(item.Photo) > 0 && len(item.Photos) > 0 {
+				q.receipts[item.Offer.CommandID] = "paused"
+				continue
+			}
+			tr.Waiting = append(tr.Waiting, &queuedTurn{public: item.Offer, photo: item.Photo, photos: item.Photos, deadline: until, access: item.Access, binding: s.grantID, generation: s.generation()})
+		}
+		q.trains[key] = tr
 	}
 	q.frozen = false
 	q.checkpoint(s)

@@ -209,6 +209,62 @@ def main():
         print("PASS 96 MiB cold %.1f ms, 100 unchanged reads without scanning, append %d bytes" %
               (duration*1000,idx.scanned-scanned))
 
+    # Reopening during a long turn must not reduce the detail to the feed
+    # excerpt. Compaction is model context, never another prompt or answer.
+    twin.unlink()
+    with contextlib.closing(sqlite3.connect(home/"state_5.sqlite")) as db:
+        db.execute("DELETE FROM threads WHERE id=?", (other,))
+        db.commit()
+    path.write_bytes(saved)
+    add(8,"task_started",2000)
+    prompt(8,1900,"keep this prompt",1,True)
+    add(8,"agent_message",1700,message="before")
+    with run(5) as bridge:
+        opened=page()
+        add(8,"context_compacted",1500)
+        add(8,"summary",1450,"compacted",message="hidden",replacement_history=[
+            dict(type="message",role="user",content=[dict(type="input_text",text="injected"*60000)])])
+        add(8,"agent_message",1300,message="middle")
+        resumed=page()
+        assert resumed["Prompt"]==opened["Prompt"] and resumed["Segment"]==opened["Segment"]
+        assert resumed["Previous"]==opened["Previous"] and resumed["Version"]!=opened["Version"]
+        assert [u["Text"] for u in resumed["Updates"]]==["before","middle"]
+        assert page()==resumed
+        index=bridge.timeline.active[resumed["Session"]]
+        before=path.stat().st_size
+        scanned=index.scanned
+        with path.open("ab") as out:
+            out.write(b'{"type":"event_msg","payload":')
+        assert ask("t1:"+row()["revision"])["Status"]=="expired"
+        with path.open("ab") as out:
+            iso=datetime.datetime.fromtimestamp((now-1100)/1000,datetime.timezone.utc).isoformat()
+            out.write(('{"type":"agent_message","turn_id":"8","message":"after"},"timestamp":"'+iso+'"}\n').encode())
+        current=page()
+        assert [u["Text"] for u in current["Updates"]]==["before","middle","after"]
+        assert index.scanned-scanned==path.stat().st_size-before
+    with run(6) as bridge:
+        reopened=page()
+        for key in ("Session","Segment","Prompt","Updates","Version","Previous","PreviousVersion"):
+            assert reopened[key]==current[key],key
+        assert page(reopened)["Segment"]==opened["Previous"]
+        # A user returns after missing an update and a second prompt. The
+        # previous cached version is stale and must not masquerade as complete.
+        add(8,"agent_message",900,message="missed while away")
+        prompt(8,800,"second prompt",2)
+        add(8,"agent_message",700,message="latest")
+        latest=page()
+        assert latest["State"]=="running" and latest["Previous"]==reopened["Segment"]
+        assert latest["PreviousOpenVersion"]!=reopened["Version"]
+        assert latest["Prompt"]["Text"]=="second prompt" and latest["Updates"][0]["Text"]=="latest"
+        backfill=page(latest)
+        assert backfill["Prompt"]==opened["Prompt"] and backfill["State"]=="continued"
+        assert [u["Text"] for u in backfill["Updates"]]==["before","middle","after","missed while away"]
+        assert page()==latest
+        print("PASS same-turn gap, latest available first, exact predecessor backfill, no duplicate")
+        add(8,"thread_rolled_back",600)
+        assert ask("t1:"+row()["revision"])["Status"]=="expired"
+        print("PASS running prompt and image, compaction, partial write, incremental catch-up, cold reopen, rollback")
+
 if __name__=="__main__":
     if not __debug__:raise RuntimeError("assertions required")
     src=Path(sys.argv[1]).resolve(strict=True)/"Contents"

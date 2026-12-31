@@ -1,8 +1,8 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 18 的安装包和 Linux 客户端源码。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 21 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 18 release and Linux sources. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 21 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 
@@ -41,6 +41,7 @@ python3 -IB pilot/live/desktop/test_questions.py "$work/output/CodeTinue.app"
 python3 -IB pilot/live/desktop/test_detail.py "$work/output/CodeTinue.app"
 python3 -IB pilot/live/desktop/test_large.py "$work/output/CodeTinue.app"
 python3 -IB pilot/live/desktop/test_timeline.py "$work/output/CodeTinue.app"
+python3 -IB pilot/live/desktop/test_compose.py "$work/output/CodeTinue.app"
 printf '%s\n' "$work/output/CodeTinue.app"
 ```
 
@@ -52,19 +53,19 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 
 The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. The gate tests in `test_gate.py` use the same Mac source overlay as the app and run with the Go race detector. Never distribute a test build.
 
-### Mac 构建 18 / Mac build 18
+### Mac 构建 21 / Mac build 21
 
-请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)、[问答补丁](pilot/live/desktop/questions.patch)、[会话详情补丁](pilot/live/desktop/detail.patch)、[大图续接补丁](pilot/live/desktop/large.patch)和[时间线补丁](pilot/live/desktop/timeline.patch)，再通过 Go 的 `-overlay` 加载临时副本、[问答处理代码](pilot/live/desktop/questions.go.in)和[时间线读取代码](pilot/live/desktop/timeline_darwin.go.in)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
+请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)、[问答补丁](pilot/live/desktop/questions.patch)、[会话详情补丁](pilot/live/desktop/detail.patch)、[大图续接补丁](pilot/live/desktop/large.patch)、[时间线补丁](pilot/live/desktop/timeline.patch)和[多图与队列补丁](pilot/live/desktop/compose.patch)，再通过 Go 的 `-overlay` 加载临时副本、[问答处理代码](pilot/live/desktop/questions.go.in)和[时间线读取代码](pilot/live/desktop/timeline_darwin.go.in)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
 
-Use `build.py` to include all Mac features. It applies the six patches above to temporary copies and adds the question and timeline handlers through a Go overlay. The shared source files stay unchanged.
+Use `build.py` to include all Mac features. It applies the seven patches above to temporary copies and adds the question and timeline handlers through a Go overlay. The shared source files stay unchanged.
 
 核对版本 / Verify the build
 
 ```sh
 info="$work/output/CodeTinue.app/Contents/Info.plist"
 test "$(plutil -extract CFBundleShortVersionString raw "$info")" = 0.1.0
-test "$(plutil -extract CFBundleVersion raw "$info")" = 18
-test "$(plutil -extract CodeTinueVersion raw "$info")" = 18
+test "$(plutil -extract CFBundleVersion raw "$info")" = 21
+test "$(plutil -extract CodeTinueVersion raw "$info")" = 21
 ```
 
 `test_questions.py` 使用构建产物中的服务脚本和合成问题，检查同名题目、电脑抢先回答、原轮结束、过期、权限和重复提交。无需配对。普通桌面独占会话仍需在电脑上回答。
@@ -80,3 +81,20 @@ Run `test_detail.py` to verify prompts, progress and follow-ups in the original 
 运行 `python3 -IB pilot/live/desktop/render.py "$work/screens" en zh-Hans zh-Hant fr`，在临时目录检查中英文窗口和英文回退。使用模拟设备，不改变系统语言。
 
 The renderer uses a simulated device and per-process language settings. It does not start pairing or change your system preferences.
+
+
+### 构建 21 的组合验收 / Build 21 verification
+
+Mac 新增可选的 compose-1。只在查询成功后开放按路径的模型目录、最多四图输入和每会话最多八项 FIFO。图片每张 384 KiB、总 1 MiB，签名覆盖顺序、模型和推理强度。独占桌面排队继续继承原模型。旧版手机保持原来的单图和单项排队行为。
+
+The optional compose-1 capability adds a live model catalog, up to four ordered JPEGs and up to eight queued messages per thread. Each image is limited to 384 KiB and a request to 1 MiB. Signatures bind image order, model and effort. Queues on an exclusively owned desktop thread inherit its model. Older phones retain the existing single-image, single-item flow.
+
+Mac-only overlays keep the Linux build inputs unchanged. Run the queue, signature and storage tests with the same overlay as the app.
+
+```sh
+python3 -IB pilot/live/desktop/test_gate.py
+```
+
+模型目录不可用时不硬编码模型。先前已向宿主提交而结果不明的消息不自动重放。配套 iPhone 负责 Prompt 优先缓存、进展逐页和输出分段保存，Mac 安装包不包含手机源码。后台网络可用性由 iOS 决定，回到前台恢复补缺。
+
+Unavailable catalogs do not produce guessed model choices. Ambiguous submissions are never automatically replayed. Prompt-first caching and segmented progress/output storage belong to the compatible iPhone app, whose source is maintained separately. iOS controls background networking; missing content is retried on return to the foreground.

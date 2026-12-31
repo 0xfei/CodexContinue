@@ -19,6 +19,7 @@ from bridge import Bridge
 import next_turn
 import questions
 import timeline
+import compose
 
 UUID=re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
 
@@ -109,13 +110,15 @@ class DesktopBridge(Bridge):
 
     def _event(self, ev):
         op=ev["Op"]
+        if op=="compose":return compose.query(self,ev["ID"])
         if timeline.handles(op,ev.get("ID","")):
             if library.millis()>=self.end:return dict(Status="denied")
             view=self.sync()
             rows=view["Rows"]+([view["Current"]] if view.get("Current") else [])
             return self.timeline.request(ev,self.lib,rows)
         if op in ("queueAbort","receipt") and self.native.ident and ev.get("ID")==self.native.ident:
-            return dict(Status=self.native.abort() if op=="queueAbort" else self.native.observe())
+            result=dict(Status=self.native.abort() if op=="queueAbort" else self.native.observe())
+            return self.completion_proof(ev,result)
         if op in ("submit","reserveAnswer") and ev.get("Kind")=="answer":
             try:return self.questions.answer(ev)
             except questions.ERRORS:return dict(Status="unverified")
@@ -149,6 +152,14 @@ class DesktopBridge(Bridge):
             result["Live"]=self.live_targets(result["View"])
         if op=="read" and ev.get("QuestionScan") and result["Status"]=="ok":
             result["QuestionRows"]=self.questions.project(result["View"],result.get("Live",[]),ev.get("QueueAccess",0))
+        return self.completion_proof(ev,result)
+
+    def completion_proof(self,ev,result):
+        if ev["Op"]=="receipt" and result["Status"]=="completed" and ev["ID"] in self.completed:
+            tid,turn=self.completed[ev["ID"]]
+            v=self.sync()
+            candidates=self.queue_candidates(v)
+            result["Candidates"]=[c for c in candidates if c["Done"] and (self.lib.items.get(c["Revision"]) or ((None,),))[0][0]==tid and self.lib.items[c["Revision"]][0][3]==turn]
         return result
 
 class Session:

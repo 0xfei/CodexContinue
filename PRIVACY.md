@@ -19,13 +19,13 @@ The selected project name, thread names, status, timestamps, progress and latest
 
 兼容的长期配对设备可以查看当前轮次的题目与选项。用户提交的选择或文字会随原题发回支持的 Codex 会话，可能保存在原会话记录中。
 
-构建 18 新增长期配对时，在 Mac 核码并允许连接即授予查看会话与成果、继续已完成的会话、向进行中的开发会话追加需求和沿用原会话自动审批设置的权限。已有配对保留原授权范围。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
+自构建 18 起，新增长期配对时，在 Mac 核码并允许连接即授予查看会话与成果、继续已完成的会话、向进行中的开发会话追加需求和沿用原会话自动审批设置的权限。已有配对保留原授权范围。文字或图片可能进入会话并触发文件修改。撤销或卸载后不能用原绑定恢复。
 
 CodeTinue 没有自建账号或任务同步服务。公共目录或中继可见 IP 地址、时间和流量大小。Mac 的「卸载」阻止此版本的新操作，不会删除手机副本、取消已在执行的 Codex 工作或撤销独立旧版授权。异常退出可能留下临时文件。[实现入口](docs/architecture.md)
 
 A compatible paired iPhone can display questions and choices from the current turn. Your selected or typed answer is sent with the question to the supported Codex session and may remain in its history.
 
-Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. In build 18, confirming a new persistent pairing on the Mac grants access to view sessions and results, continue completed threads, send to active development threads and reuse their automatic review settings. Existing grants retain their saved scope. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
+Persistent pairing uses the Mac Keychain, a local installation marker and a login item. Option-click Install for a temporary session of up to 30 minutes. Starting with build 18, confirming a new persistent pairing on the Mac grants access to view sessions and results, continue completed threads, send to active development threads and reuse their automatic review settings. Existing grants retain their saved scope. Text or images may enter the thread and trigger file changes. All eligible projects are in scope. The Mac reads recent desktop records, sends selected progress, results, usage and requested previews, and handles signed follow-ups using your Codex account. An authorized phone supporting quota requests can also request the Mac computer name. Compatible phones can request original images, audio, video, documents and supported HTTPS links. External websites can see download requests. Filtering cannot guarantee that sensitive text or media is absent. Third-party network infrastructure can see metadata. Temporary receipts or video fragments may survive a crash. Revocation does not erase copies already received or undo work submitted to Codex.
 
 ### 会话历史 / Session history
 
@@ -35,9 +35,9 @@ When you open a thread on a compatible iPhone, the Mac uses `timeline-1`, a read
 
 ### Mac 本地排队 / Mac queue
 
-主动排队后，Mac 将待发文字、图片和回执加密保存在当前用户的应用支持目录，密钥随长期授权保存在本机钥匙串。手机离线时仍可能自动提交。每个运行任务最多一项，交接前可编辑或取消。权限或会话变化可能暂停发送。取消或完成后只保留回执。撤销会清除本地队列，不能收回已交给 Codex 的内容。
+主动排队后，Mac 将待发文字、图片和回执加密保存在当前用户的应用支持目录，密钥随长期授权保存在本机钥匙串。手机离线时仍可能自动提交。兼容手机可为每个会话保存最多八条独立消息，每条最多四张压缩图片，交接前可分别编辑或取消。旧版手机仍只操作一项。权限或会话变化可能暂停发送。取消或完成后只保留回执。撤销会清除本地队列，不能收回已交给 Codex 的内容。
 
-The Mac encrypts pending text, images and receipts locally. The key is stored with the persistent grant in the Mac Keychain. A queued message can be submitted while the phone is offline. You can edit or cancel one pending message per active task before handoff. Access or thread changes can pause delivery. Only receipts remain after cancellation or completion. Revocation clears the local queue but cannot undo a submission to Codex.
+The Mac encrypts pending text, images and receipts locally. The key is stored with the persistent grant in the Mac Keychain. A queued message can be submitted while the phone is offline. Compatible phones can keep up to eight independent messages per thread, each with up to four compressed images, and edit or cancel each before handoff. Older phones retain the single-item flow. Access or thread changes can pause delivery. Only receipts remain after cancellation or completion. Revocation clears the local queue but cannot undo a submission to Codex.
 
 ### Mac 索引读取 / Mac index access
 

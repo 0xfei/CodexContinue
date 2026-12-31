@@ -14,7 +14,14 @@ import (
 var writeOutbox func(*Gate, *nextTurns) error
 var wipeOutbox func(*Gate)
 
+type train struct {
+	Conversation string
+	Waiting      []*queuedTurn
+	Append       w.Queue
+}
 type nextTurns struct {
+	trains   map[string]*train
+	inflight string
 	frozen   bool
 	dirty    bool
 	entries  map[string]*queuedTurn
@@ -27,6 +34,7 @@ type nextTurns struct {
 type queuedTurn struct {
 	public     w.Queue
 	photo      []byte
+	photos     [][]byte
 	binding    string
 	generation uint64
 	deadline   time.Time
@@ -116,6 +124,10 @@ func (t *queuedTurn) rotate(state string) {
 	t.public.ActionRef = pair.Random(16)
 }
 func (t *queuedTurn) erase() {
+	for _, p := range t.photos {
+		clear(p)
+	}
+	t.photos = nil
 	clear(t.photo)
 	t.photo = nil
 	t.public.Text = ""
@@ -130,6 +142,10 @@ func (q *nextTurns) suspend(t *queuedTurn) {
 	}
 }
 func (q *nextTurns) pause(s *Gate, revoke bool) {
+	for key := range q.trains {
+		q.pauseTrain(key)
+	}
+	q.inflight = ""
 	// Only a confirmed native handoff may still have an unconsumed submission.
 	if q.started != "" && (q.receipts[q.started] == "queued" || q.receipts[q.started] == "accepted") {
 		state := s.call(event{Background: true, Op: "queueAbort", ID: q.started}).Status
@@ -173,6 +189,11 @@ func (t *queuedTurn) matches(s *Gate) bool {
 
 func (q *nextTurns) project(s *Gate, r ownerReply) {
 	v := r.View
+	for _, tr := range q.trains {
+		for _, t := range tr.Waiting {
+			t.live = false
+		}
+	}
 	for _, t := range q.entries {
 		t.live = false
 	}
@@ -181,6 +202,9 @@ func (q *nextTurns) project(s *Gate, r ownerReply) {
 		return
 	}
 	q.until = v.Until
+	if q.trains == nil {
+		q.trains = make(map[string]*train)
+	}
 	if v.Phase == "approval" {
 		return
 	}
@@ -201,6 +225,9 @@ func (q *nextTurns) project(s *Gate, r ownerReply) {
 		}
 		t := q.entries[c.Identity]
 		if t == nil {
+			if tr := q.trains[q.inflight]; tr != nil && tr.Conversation == row.Conversation {
+				continue
+			}
 			if len(q.entries) >= 32 {
 				continue
 			}
@@ -216,6 +243,16 @@ func (q *nextTurns) project(s *Gate, r ownerReply) {
 		t.live = true
 		copy := t.public
 		row.Queue = &copy
+		if tr := q.trains[c.Identity]; tr != nil {
+			tr.Conversation = row.Conversation
+		}
+		if s.compose {
+			tr := q.trains[c.Identity]
+			if tr == nil {
+				tr = &train{Conversation: row.Conversation}
+				q.trains[c.Identity] = tr
+			}
+		}
 	}
 	for k, t := range q.entries {
 		if !t.live && t.public.State != "queued" {
@@ -223,8 +260,19 @@ func (q *nextTurns) project(s *Gate, r ownerReply) {
 			delete(q.entries, k)
 		}
 	}
+	q.projectFIFO(s, rows)
+	if s.compose {
+		fifoRevision(v)
+	}
 }
 func (q *nextTurns) find(a g.Action) *queuedTurn {
+	for _, tr := range q.trains {
+		for _, t := range tr.Waiting {
+			if t.live && t.public.Revision == a.Revision {
+				return t
+			}
+		}
+	}
 	for _, t := range q.entries {
 		if t.live && t.public.Revision == a.Revision {
 			return t
@@ -233,6 +281,23 @@ func (q *nextTurns) find(a g.Action) *queuedTurn {
 	return nil
 }
 func (q *nextTurns) target(s *Gate, a g.Action) *w.View {
+	if a.Kind == g.Enqueue {
+		if !s.compose || q.frozen || !queueAllowed(s) || q.receipts[a.CommandID] != "" || len(q.receipts) >= 4096 {
+			return nil
+		}
+		for key, tr := range q.trains {
+			if tr.Append.Revision != a.Revision || len(tr.Waiting) >= 7 {
+				continue
+			}
+			t := q.entries[key]
+			if t == nil && q.inflight != key || t != nil && (!t.live || !t.matches(s)) {
+				return nil
+			}
+			p := tr.Append
+			return &w.View{Target: g.Target{BindingID: s.grantID, Generation: s.generation(), ThreadRef: p.ThreadRef, TurnRef: p.TurnRef, Revision: p.Revision}, ActionRef: p.ActionRef, Phase: "next-turn", Until: q.until}
+		}
+		return nil
+	}
 	t := q.find(a)
 	if q.frozen || t == nil || !t.matches(s) || !queueAllowed(s) || q.receipts[a.CommandID] != "" || (len(q.receipts) >= 4096 && a.Kind != g.Cancel) {
 		return nil
@@ -243,11 +308,34 @@ func (q *nextTurns) target(s *Gate, a g.Action) *w.View {
 	}
 	return &w.View{Target: g.Target{BindingID: t.binding, Generation: t.generation, ThreadRef: p.ThreadRef, TurnRef: p.TurnRef, Revision: p.Revision}, ActionRef: p.ActionRef, Phase: "next-turn", Until: q.until}
 }
-func (q *nextTurns) apply(s *Gate, a g.Action, photo []byte) string {
+func (q *nextTurns) apply(s *Gate, a g.Action, photo []byte, photos ...[]byte) string {
 	if q.target(s, a) == nil || time.Now().UnixMilli() >= q.until {
 		return "expired"
 	}
 	t := q.find(a)
+	if a.Kind == g.Enqueue {
+		if q.bufferedBytes()+len(photo)+photoBytes(photos) > 8<<20 {
+			return "denied"
+		}
+		for key, tr := range q.trains {
+			if tr.Append.Revision == a.Revision {
+				if root := q.entries[key]; root != nil && root.public.State == "empty" {
+					t = root
+					tr.Append = w.Queue{}
+					break
+				}
+				t = &queuedTurn{binding: s.grantID, generation: s.generation(), live: true}
+				t.public.ThreadRef = pair.Random(16)
+				t.public.TurnRef = pair.Random(16)
+				tr.Waiting = append(tr.Waiting, t)
+				tr.Append = w.Queue{}
+				break
+			}
+		}
+		if t == nil {
+			return "expired"
+		}
+	}
 	q.dirty = true
 	if a.Kind == g.Cancel {
 		q.receipts[t.public.CommandID] = "cancelled"
@@ -255,6 +343,15 @@ func (q *nextTurns) apply(s *Gate, a g.Action, photo []byte) string {
 		t.erase()
 		t.public.CommandID = ""
 		t.rotate("empty")
+		for key, root := range q.entries {
+			if root == t {
+				if tr := q.trains[key]; tr != nil && len(tr.Waiting) > 0 {
+					q.entries[key] = tr.Waiting[0]
+					tr.Waiting = tr.Waiting[1:]
+					tr.Append = w.Queue{}
+				}
+			}
+		}
 		if !q.checkpoint(s) {
 			return "unverified"
 		}
@@ -266,7 +363,10 @@ func (q *nextTurns) apply(s *Gate, a g.Action, photo []byte) string {
 	t.erase()
 	t.public.Text = a.Text
 	t.photo = append([]byte(nil), photo...)
-	t.public.HasPhoto = len(photo) > 0
+	for _, p := range photos {
+		t.photos = append(t.photos, append([]byte(nil), p...))
+	}
+	t.public.HasPhoto = len(photo) > 0 || len(photos) > 0
 	t.public.CommandID = a.CommandID
 	t.deadline = s.until
 	t.access = s.rights() // Later permission grants cannot elevate an existing item.
@@ -303,7 +403,11 @@ func (q *nextTurns) poll(s *Gate) bool {
 	// A read also pumps the existing App Server client when the phone is offline.
 	r := s.call(event{Background: true, Op: "read", QueueScan: true})
 	if q.started != "" {
-		state := s.call(event{Background: true, Op: "receipt", ID: q.started}).Status
+		receipt := s.call(event{Background: true, Op: "receipt", ID: q.started})
+		state := receipt.Status
+		if state == "completed" && q.inflight != "" {
+			q.advance(s, receipt)
+		}
 		if state == "queued" || state == "started" {
 			if state == "queued" && q.receipts[q.started] == "accepted" {
 				state = "accepted"
@@ -316,6 +420,10 @@ func (q *nextTurns) poll(s *Gate) bool {
 			q.dirty = true
 			q.receipts[q.started] = state
 			q.started = ""
+			if q.inflight != "" {
+				q.pauseTrain(q.inflight)
+				q.inflight = ""
+			}
 		}
 	}
 	v := r.View
@@ -353,6 +461,9 @@ func (q *nextTurns) poll(s *Gate) bool {
 			continue
 		}
 		id := t.public.CommandID
+		if q.trains[k] != nil {
+			q.inflight = k
+		}
 		// Consume before IPC. A failed or ambiguous submit can never be replayed.
 		delete(q.entries, k)
 		q.receipts[id] = "unverified"
@@ -364,7 +475,7 @@ func (q *nextTurns) poll(s *Gate) bool {
 			return false
 		}
 		ev := event{Background: true, Op: "submit", Kind: g.Text, ID: id, Revision: match.Revision, QueueKey: k, QueueAccess: t.access,
-			Text: t.public.Text, Photo: t.photo, Expires: min(t.deadline.UnixMilli(), v.Until, time.Now().Add(20*time.Second).UnixMilli())}
+			Text: t.public.Text, Photo: t.photo, Photos: t.photos, Expires: min(t.deadline.UnixMilli(), v.Until, time.Now().Add(20*time.Second).UnixMilli())}
 		result := s.call(ev).Status
 		t.erase()
 		q.dirty = true
@@ -376,6 +487,10 @@ func (q *nextTurns) poll(s *Gate) bool {
 			q.receipts[id] = result
 		case "expired", "paused":
 			q.receipts[id] = "paused"
+		}
+		if result != "started" && result != "queued" && q.inflight == k {
+			q.pauseTrain(k)
+			q.inflight = ""
 		}
 	}
 	return q.checkpoint(s) && (pending || q.started != "")

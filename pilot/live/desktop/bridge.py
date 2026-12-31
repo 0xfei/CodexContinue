@@ -38,6 +38,7 @@ class Bridge:
         self.end=millis()+1800000
         self.client=self.waiting=self.pending=self.tid=self.turn=self.parent=None
         self.blocked={}
+        self.completed={}
         self.change("")
     def change(self,status):
         self.status=status
@@ -117,6 +118,7 @@ class Bridge:
             if e.get("method")=="turn/completed" and p["turn"]["id"]==self.turn:
                 if p["turn"]["status"]!="completed":return self.fail("本轮未完成，请核对原会话")
                 self.record(self.parent,"completed")
+                self.completed[self.parent]=(self.tid,self.turn)
                 self.change("原会话已完成")
                 self.stop()
                 self.lib.updated=-10
@@ -135,6 +137,8 @@ class Bridge:
         parts=[dict(type="text",text=ev["Text"])] if ev["Text"] else []
         if ev.get("Photo"):
             parts.append(dict(type="image",url="data:image/jpeg;base64,"+ev["Photo"]))
+        for photo in ev.get("Photos") or []:
+            parts.append(dict(type="image",url="data:image/jpeg;base64,"+photo))
         return parts
 
     def steer(self,ev,v):
@@ -195,9 +199,11 @@ class Bridge:
                         Path(t.get("path") or "").resolve()!=path or
                         millis()>=min(ev['Expires'],self.end)):
                     return rejected("原会话已变化，未发送")
+            import compose
+            options=compose.selection(c,ev)
             attempted=True
-            if ev.get("Photo"):
-                self.turn=c.call("turn/start",threadId=tid,input=self.inputs(ev))["turn"]["id"]
+            if options or ev.get("Photos") or ev.get("Photo"):
+                self.turn=c.call("turn/start",threadId=tid,input=self.inputs(ev),**options)["turn"]["id"]
             else:self.turn=c.start(tid,ev["Text"])
             if not self.turn or self.turn==last:raise ValueError("invalid start receipt")
             self.change("原会话已开始")
@@ -210,6 +216,8 @@ class Bridge:
                 return self.record(ev["ID"],"unverified")
             if (isinstance(err,RuntimeError) and err.args and err.args[0]=="thread/resume"
                     and "active writer" in str(err)):
+                if ev.get("Model") or ev.get("Effort"):
+                    return rejected("原宿主不支持本次模型选择，未发送")
                 if queued:
                     result=self.queue_handoff(ev,info)
                     if direct and result=="paused":return self.not_sent(ev["ID"])

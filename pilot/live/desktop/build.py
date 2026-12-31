@@ -22,7 +22,7 @@ def mac_overlay(tmp):
     # Keep the question handler out of the shared package on other targets.
     replacements[str(LIVE/"mac/questions.go")]=str(HERE/"questions.go.in")
     replacements[str(LIVE/"mac/timeline_darwin.go")]=str(HERE/"timeline_darwin.go.in")
-    for patch in ("rich.patch","native.patch","questions.patch","detail.patch","large.patch","timeline.patch"):
+    for patch in ("rich.patch","native.patch","questions.patch","detail.patch","large.patch","timeline.patch","compose.patch"):
         subprocess.run(["/usr/bin/patch","-s","-t","-F","0","-p1","-i",HERE/patch],
                        cwd=tmp,check=True,timeout=15)
     overlay=tmp/"mac.json"
@@ -53,7 +53,7 @@ def build(tmp,out,python_src):
         Label="local.codetinue.live.login",BundleProgram="Contents/MacOS/CodeTinue",
         ProgramArguments=["CodeTinue","--background"],RunAtLoad=True)))
     shutil.copyfile(ROOT/"LICENSE",resources/"LICENSE")
-    for name in ("library.py","bridge.py","service.py","service_base.py","next_turn.py","live_client.py","questions.py","timeline.py"):
+    for name in ("library.py","bridge.py","service.py","service_base.py","next_turn.py","live_client.py","questions.py","timeline.py","compose.py"):
         shutil.copyfile(HERE/name,resources/name)
     sys.path.insert(0,str(HERE))
     from embed import embed
@@ -69,7 +69,7 @@ def build(tmp,out,python_src):
     # Keep it monotonic across the public version reset to 0.1.0.
     (contents/"Info.plist").write_bytes(plistlib.dumps(dict(
         CFBundleExecutable="CodeTinue",CFBundleName="CodeTinue",CFBundleIconFile="CodeTinue.icns",
-        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="18",CodeTinueVersion="18",
+        CFBundleIdentifier=ident,CFBundlePackageType="APPL",CFBundleVersion="21",CodeTinueVersion="21",
         CFBundleDevelopmentRegion="en",CFBundleLocalizations=["en","zh-Hans","zh-Hant"],
         CFBundleShortVersionString="0.1.0",LSMinimumSystemVersion="26.0",LSUIElement=True)))
     swift=HERE/"Desktop.swift"

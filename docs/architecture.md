@@ -78,3 +78,10 @@ A failed read never means an empty feed. Partial results contain only healthy ro
 The app starts a private service with an embedded runtime. The phone receives references to eligible results. It cannot supply an arbitrary project path or raw Codex RPC. A request is bound to a specific result and checked again before submission. A matching completion event, rather than a queued request, determines completion. The approval handler only recognizes a fixed harmless diagnostic command. It does not provide general approval forwarding.
 
 The bridge relies on a specific local desktop data format and the [Codex App Server](https://developers.openai.com/codex/app-server/). Codex updates may affect compatibility. Legacy read-only installs remain independent. Avoid manually editing their caches or transferring pairing files.
+
+
+### Mac compose-1
+
+兼容手机先查询当前可见行的 compose-1 能力。模型和强度来自实际宿主目录，只有支持的原宿主路径可选；独占桌面排队沿用原会话模型。每条消息可带最多四张压缩图片，签名覆盖图片顺序、摘要和模型参数。已授权的 Mac 可按会话保存最多八条 FIFO 消息，每条拥有独立回执，可在交接前分别修改或取消。原服务确认前项对应的新轮完成后才推进下一项，未知或冲突状态暂停，不能通过反复覆盖单项队列模拟。
+
+A compatible phone queries compose-1 for a currently visible thread. Model choices come from the actual host catalog and are enabled only for supported direct-host paths. Queues on exclusively owned desktop threads inherit their model. Each message supports up to four compressed images, with their order, hashes and model options covered by the signature. The Mac supports up to eight FIFO messages per thread, with independent receipts and edits/cancellation before handoff. Later messages proceed only after the original service confirms the prior message completed its own new turn. Unknown or conflicting state pauses delivery.
