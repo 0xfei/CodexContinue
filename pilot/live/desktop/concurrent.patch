@@ -1,0 +1,192 @@
+--- a/main.go
++++ b/main.go
+@@ -30,7 +30,6 @@
+ 
+ // Only queue-enabled Mac builds register the next-turn owner.
+ var newNextTurn func() nextTurnOwner
+-
+ var readTimeline func(*Gate, w.Request) (w.Response, bool)
+ 
+ type nextTurnOwner interface {
+@@ -44,6 +43,7 @@
+ }
+ type queueTarget struct {
+ 	Revision, Identity string
++	Conversation       string `json:",omitempty"`
+ 	Done               bool
+ }
+ type event struct {
+@@ -67,6 +67,7 @@
+ 	Selected     *desktopTarget `json:",omitempty"`
+ }
+ type ownerReply struct {
++	Concurrent   bool `json:",omitempty"`
+ 	QuestionRows []string
+ 	Candidates   []queueTarget
+ 	Body         string
+@@ -113,29 +114,30 @@
+ }
+ 
+ type Gate struct {
+-	next        nextTurnOwner
+-	questions   bool
+-	queues      bool
+-	compose     bool
+-	accessEpoch string
+-	slot        desktopSlot
+-	enrollment  *enrollment
+-	durable     *durable
+-	mu          sync.Mutex
+-	invite      w.Invite
+-	candidate   key.NodePublic
+-	pub         []byte
+-	paired      bool
+-	quota       bool
+-	inputs      bool
+-	stopped     bool
+-	until       time.Time
+-	grantID     string
+-	displayName string
+-	offer       g.Offer
+-	pending     g.Action
+-	pendingDone string
+-	call        func(event) ownerReply
++	pendingOffers map[string]pendingOffer
++	next          nextTurnOwner
++	questions     bool
++	queues        bool
++	compose       bool
++	accessEpoch   string
++	slot          desktopSlot
++	enrollment    *enrollment
++	durable       *durable
++	mu            sync.Mutex
++	invite        w.Invite
++	candidate     key.NodePublic
++	pub           []byte
++	paired        bool
++	quota         bool
++	inputs        bool
++	stopped       bool
++	until         time.Time
++	grantID       string
++	displayName   string
++	offer         g.Offer
++	pending       g.Action
++	pendingDone   string
++	call          func(event) ownerReply
+ }
+ 
+ func (s *Gate) allowed(k key.NodePublic) bool {
+@@ -363,6 +365,9 @@
+ 		return status("denied")
+ 	}
+ 	read := event{Op: "read", QuestionScan: s.questions && (wantQuestions || answering)}
++	if q.Command != nil {
++		read.Revision = q.Command.Revision
++	}
+ 	if read.QuestionScan {
+ 		read.QueueAccess = access
+ 	}
+@@ -388,6 +393,7 @@
+ 	if reply.Status == "readFailed" {
+ 		s.pending = g.Action{}
+ 		s.offer = g.Offer{}
++		s.pendingOffers = nil
+ 		if q.Op == "read" {
+ 			return status("readFailed")
+ 		}
+@@ -609,21 +615,28 @@
+ 		if ends.UnixMilli() > v.Until {
+ 			ends = time.UnixMilli(v.Until)
+ 		}
+-		s.pending = a
+-		s.pendingDone = doneKey
+-		s.offer = g.Offer{Target: v.Target, Host: live.Host, Owner: live.Owner, Connection: live.Connection, Slot: live.Slot,
++		offer := g.Offer{Target: v.Target, Host: live.Host, Owner: live.Owner, Connection: live.Connection, Slot: live.Slot,
+ 			ActionRef: a.ActionRef, Challenge: pair.Random(24), Expires: ends, Preview: preview, Kind: a.Kind, RequestRef: live.PendingRef}
+-		return w.Response{Status: "sign", Proof: &w.Challenge{Nonce: s.offer.Challenge, Host: s.offer.Host, Expires: ends.UnixMilli(), Preview: preview}}
+-	}
+-	if doneKey != s.pendingDone || !reflect.DeepEqual(a, s.pending) || preview != s.offer.Preview || g.Check(time.Now(), live, s.offer, a, q.Signature) != nil {
++		saved, ok := s.prepareOffer(a, offer, doneKey)
++		if !ok {
++			return w.Response{Status: "busy", Code: "queueBusy"}
++		}
++		return w.Response{Status: "sign", Proof: &w.Challenge{Nonce: saved.Challenge, Host: saved.Host, Expires: saved.Expires.UnixMilli(), Preview: saved.Preview}}
++	}
++	prepared, ok := s.pendingOffers[a.CommandID]
++	if !ok || doneKey != prepared.done || !reflect.DeepEqual(a, prepared.action) || preview != prepared.offer.Preview || g.Check(time.Now(), live, prepared.offer, a, q.Signature) != nil {
+ 		return status("expired")
+ 	}
++
+ 	if !validPhoto(q.Photo, a.ImageSHA256) || !validPhotos(q.Photos, a.ImageSHA256s) || len(q.Photo) > 0 && len(q.Photos) > 0 {
+ 		return status("denied")
+ 	}
+-	exp := s.offer.Expires.UnixMilli()
+-	s.offer = g.Offer{}
+-	s.pending = g.Action{}
++	exp := prepared.offer.Expires.UnixMilli()
++	delete(s.pendingOffers, a.CommandID)
++	if s.pending.CommandID == a.CommandID {
++		s.offer = g.Offer{}
++		s.pending = g.Action{}
++	}
+ 	if queueAction {
+ 		return status(s.next.apply(s, a, q.Photo, q.Photos...))
+ 	}
+--- a/remember.go
++++ b/remember.go
+@@ -24,7 +24,7 @@
+ 	"tailscale.com/types/key"
+ )
+ 
+-// Optional, local checkpoint key. Created only when a queue is persisted.
++// Optional, local checkpoint key. A public build never creates one.
+ var loadOutbox func(*Gate)
+ var forgetOutbox func(*store.Store)
+ 
+@@ -136,10 +136,10 @@
+ 	return w.Response{}, false
+ }
+ func (s *Gate) resetSession() {
++	s.slot = desktopSlot{}
+ 	s.questions = false
+-	s.slot = desktopSlot{}
++	s.compose = false
+ 	s.queues = false
+-	s.compose = false
+ 	if s.stopped && s.next != nil {
+ 		s.next.pause(s, true)
+ 	}
+@@ -149,6 +149,7 @@
+ 	s.paired = false
+ 	s.offer = g.Offer{}
+ 	s.pending = g.Action{}
++	s.pendingOffers = nil
+ }
+ func (s *Gate) challenge(q w.Request) w.Response {
+ 	d := s.durable
+--- a/wire.go
++++ b/wire.go
+@@ -56,7 +56,7 @@
+ }
+ 
+ type Request struct {
+-	Rich      bool   `json:",omitempty"` // Opt in to formatted text alongside the files list.
++	Rich      bool   `json:",omitempty"`
+ 	Remember  string `json:",omitempty"`
+ 	Session   string `json:",omitempty"`
+ 	Op        string
+@@ -142,7 +142,12 @@
+ 	Items    []Queue
+ 	MaxCount int
+ }
++type Activity struct {
++	At          int64
++	State, Kind string
++}
+ type Row struct {
++	Activity  *Activity  `json:",omitempty"`
+ 	FIFO      *FIFO      `json:",omitempty"`
+ 	Questions []Question `json:",omitempty"`
+ 	// Read-only presentation identities, independent of action capabilities.

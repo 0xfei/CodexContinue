@@ -26,6 +26,7 @@ type outbox struct {
 	At            int64
 	Pending       map[string]savedTurn
 	Receipts      map[string]string
+	Reasons       map[string]string `json:",omitempty"`
 	Waiting       map[string][]savedTurn
 	Conversations map[string]string
 }
@@ -64,12 +65,15 @@ func saveOutbox(s *Gate, q *nextTurns) error {
 		return store.ErrStore
 	}
 	now := time.Now()
-	data := outbox{At: now.UnixMilli(), Pending: make(map[string]savedTurn), Receipts: make(map[string]string)}
+	data := outbox{At: now.UnixMilli(), Pending: make(map[string]savedTurn), Receipts: make(map[string]string), Reasons: make(map[string]string)}
 	for id, state := range q.receipts {
 		if state == "accepted" || state == "started" || state == "queued" {
 			state = "unverified"
 		}
 		data.Receipts[id] = state
+		if code := deliveryReason(q.reasons[id]); code != "" && (state == "notSent" || state == "paused") {
+			data.Reasons[id] = code
+		}
 	}
 	for ref, t := range q.entries {
 		if t.public.State != "queued" {
@@ -157,6 +161,11 @@ func restoreOutbox(s *Gate) {
 	}
 	now := time.Now()
 	q.receipts = data.Receipts
+	for id, code := range data.Reasons {
+		if q.receipts[id] == "notSent" || q.receipts[id] == "paused" {
+			q.setReason(id, code)
+		}
+	}
 	for key, saved := range data.Pending {
 		p := saved.Offer
 		until := time.UnixMilli(saved.Until)

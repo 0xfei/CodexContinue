@@ -30,7 +30,11 @@ def selection(client,ev):
         raise ValueError("effort unavailable")
     if (ev.get("Photo") or ev.get("Photos")) and "image" not in m["inputModalities"]:raise ValueError("images unavailable")
     return dict(model=model,**({"effort":effort} if effort else {}))
-def query(bridge,revision):
+def capabilities(models=(),selection="inherit"):
+    return dict(Models=list(models),ModelSelection=selection,
+        Photos=dict(MaxCount=4,MaxEach=393216,MaxTotal=1048576),FIFO=dict(Enabled=True,MaxCount=8))
+
+def query(bridge,revision,models=None):
     view=bridge.sync()
     if bridge.lib.partial or view.get("Phase")=="approval":return dict(Status="unavailable")
     rows=view["Rows"]+([view["Current"]] if view.get("Current") else [])
@@ -40,7 +44,7 @@ def query(bridge,revision):
     owned=False
     try:
         client=bridge.client
-        if client is None:
+        if client is None and models is None:
             info=bridge.lib.live_targets.get(revision)
             if not info:
                 item=bridge.lib.items.get(revision)
@@ -48,9 +52,9 @@ def query(bridge,revision):
             if not info:return dict(Status="expired")
             client=bridge.connect(info[2])
             owned=True
-        models=catalog(client)
+        if models is None:models=catalog(client)
         direct=False
-        if not matches[0].get("Job"):
+        if client is not None and not matches[0].get("Job"):
             info=bridge.lib.items.get(revision)
             if info:
                 tid=info[0][0]
@@ -58,9 +62,7 @@ def query(bridge,revision):
                 if tid in loaded:
                     remote=client.call("thread/read",threadId=tid,includeTurns=False)["thread"]
                     direct=(remote["id"]==tid and remote["status"]["type"]=="idle" and remote.get("canAcceptDirectInput") is True)
-        body=dict(Models=models,ModelSelection="directOnly" if direct else "inherit",
-            Photos=dict(MaxCount=4,MaxEach=393216,MaxTotal=1048576),
-            FIFO=dict(Enabled=True,MaxCount=8))
+        body=capabilities(models,"directOnly" if direct else "inherit")
         return dict(Status="ok",Body=json.dumps(body,ensure_ascii=False,separators=(",",":")))
     except ERRORS:return dict(Status="unavailable")
     finally:

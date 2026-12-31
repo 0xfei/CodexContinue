@@ -12,33 +12,44 @@ import (
 	"time"
 )
 
-func (q *nextTurns) pauseTrain(key string) {
+func (q *nextTurns) pauseTrain(key string, reason ...string) {
 	tr := q.trains[key]
 	if tr == nil {
 		return
 	}
 	for _, t := range tr.Waiting {
-		q.suspend(t)
+		q.suspend(t, reason...)
 	}
 	delete(q.trains, key)
 	q.dirty = true
 }
 func (q *nextTurns) advance(s *Gate, r ownerReply) {
 	key := q.inflight
-	tr := q.trains[key]
 	q.inflight = ""
+	q.advanceFor(s, r, key)
+}
+func (q *nextTurns) advanceFor(s *Gate, r ownerReply, key string) {
+	tr := q.trains[key]
 	if tr == nil {
 		return
 	}
 	// Only a private receipt from the original writer can attest the exact next
 	// completed turn. A phone-provided conversation ID is never a destination.
 	if len(r.Candidates) != 1 || !r.Candidates[0].Done || len(r.Candidates[0].Identity) != 64 {
-		q.pauseTrain(key)
+		q.pauseTrain(key, "targetChanged")
 		return
 	}
 	c := r.Candidates[0]
+	if q.destinations == nil {
+		q.destinations = make(map[string]string)
+	}
+	conversation := c.Conversation
+	if conversation == "" {
+		conversation = tr.Conversation
+	}
+	q.destinations[c.Identity] = conversation
 	if c.Identity == key || q.entries[c.Identity] != nil {
-		q.pauseTrain(key)
+		q.pauseTrain(key, "targetChanged")
 		return
 	}
 	for len(tr.Waiting) > 0 && tr.Waiting[0].public.State == "empty" {
@@ -51,8 +62,8 @@ func (q *nextTurns) advance(s *Gate, r ownerReply) {
 	t := tr.Waiting[0]
 	tr.Waiting = tr.Waiting[1:]
 	if !t.matches(s) || t.access&^s.rights() != 0 || !time.Now().Before(t.deadline) {
-		q.pauseTrain(key)
-		q.suspend(t)
+		q.pauseTrain(key, "targetChanged")
+		q.suspend(t, "accessRequired")
 		return
 	}
 	t.live = false
@@ -75,7 +86,7 @@ func (q *nextTurns) projectFIFO(s *Gate, rows map[string]*w.Row) {
 		}
 		tr.Waiting = keep
 		root := q.entries[key]
-		if root == nil && q.inflight != key {
+		if root == nil && !q.inflightKey(key) {
 			q.pauseTrain(key)
 			continue
 		}
@@ -94,7 +105,7 @@ func (q *nextTurns) projectFIFO(s *Gate, rows map[string]*w.Row) {
 				}
 			}
 			count := len(f.Items)
-			if q.inflight == key {
+			if q.inflightKey(key) {
 				count++
 			}
 			if count < 8 {

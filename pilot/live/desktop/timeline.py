@@ -221,7 +221,12 @@ class Index:
                 result = self.output(raw, stamp) if isinstance(raw,str) and raw.strip() else self.final
                 if result:
                     seg["Result"] = result
-                    seg["Updates"] = []
+                    # Completion adds a result; it does not erase public progress.
+                    # Keep the full normal window, bounded so prompt+result still
+                    # fit the existing 700 KiB page even for multi-byte text.
+                    while seg["Updates"] and sum(len(u["Text"].encode()) for u in seg["Updates"])>128<<10:
+                        del seg["Updates"][0]
+                        seg["ProgressTruncated"]=True
             else:
                 seg["State"] = "interrupted"
 
@@ -339,7 +344,7 @@ class Index:
             raise ValueError("too large")
         return dict(Status="ok",Body=raw)
 
-    def media(self, fd, op, key, now):
+    def media(self, fd, op, key, now, render):
         for segment in self.segments:
             if segment["ExpiresAt"] <= now:
                 continue
@@ -359,7 +364,8 @@ class Index:
             ref = base64.b64decode(url.partition(",")[2],validate=True)
         elif library.image_ref(str(ref[0]),self.cwd,self.tid) != ref:
             raise ValueError("source changed")
-        data = library.thumbnail(ref, "preview" if op=="preview" else "thumbs")
+        data = render(key,ref,"preview" if op=="preview" else "thumbs")
+        if data is None:return dict(Status="notReady")
         if not data:
             raise ValueError("unavailable")
         return dict(Status="ok",Images={key:base64.b64encode(data).decode()})
@@ -416,7 +422,7 @@ class Reader:
                 if op == "history":
                     result = idx.page(fd,row,cursor,now)
                 else:
-                    result = idx.media(fd,op,key,now)
+                    result = idx.media(fd,op,key,now,lib.render)
                 if library.file_version(path) != version:
                     raise ValueError("retry changed projection")
             self.active[ident] = idx

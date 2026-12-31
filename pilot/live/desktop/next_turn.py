@@ -187,6 +187,7 @@ class NativeQueue:
         self.client=None
         self.ident=None
         self.key=None
+        self.reason=""
 
     def finish(self,state):
         if state=="completed" and getattr(self,"seen",False) and getattr(self,"next",None):
@@ -202,7 +203,8 @@ class NativeQueue:
         if ident:self.bridge.record(ident,state)
         return state
 
-    def abort(self):
+    def abort(self,reason=""):
+        if reason:self.reason=reason
         # A deletion is scoped to the exact returned id AND our operation id.
         if not self.ident:return "unverified"
         try:
@@ -215,13 +217,18 @@ class NativeQueue:
         return self.finish("unverified")
 
     def handoff(self,ev,info):
-        if self.ident:return self.bridge.record(ev["ID"],"paused")
+        if self.ident:
+            self.bridge.reason="queueBusy"
+            return self.bridge.record(ev["ID"],"paused")
+        self.reason=""
         self.ident=ev["ID"]
         self.direct=ev.get("Value")=="completed-1"
         self.tid,self.path,cwd,self.turn,phase=info
         attempted=False
         try:
-            if phase!="task_complete":return self.finish("paused")
+            if phase!="task_complete":
+                self.bridge.reason="targetChanged"
+                return self.finish("paused")
             if ev.get("QueueAccess") not in (7,15):
                 self.bridge.reason="accessRequired"
                 return self.finish("paused")
@@ -230,7 +237,9 @@ class NativeQueue:
                 self.bridge.reason="queueBusy"
                 return self.finish("paused")
             self.bridge.lib.refresh(True)
-            if not self.bridge.queue_ready(ev,self.bridge.sync()):return self.finish("paused")
+            if not self.bridge.queue_ready(ev,self.bridge.sync()):
+                self.bridge.reason="readFailed" if self.bridge.lib.index_failed or self.bridge.lib.partial else "targetChanged"
+                return self.finish("paused")
             policy=self.bridge.policy(self.path,cwd,self.tid,self.turn,verify=True)
             if not policy:
                 self.bridge.reason="profileUnavailable"
@@ -243,7 +252,9 @@ class NativeQueue:
             self.expiry=min(ev["Expires"],self.bridge.end)
             if (not last or last[0].get("type")!="task_complete" or last[0].get("turn_id")!=self.turn or
                     not version or version!=self.bridge.lib.watched.get(self.path)
-                    or library.millis()>=self.expiry):return self.finish("paused")
+                    or library.millis()>=self.expiry):
+                self.bridge.reason="expired" if library.millis()>=self.expiry else "targetChanged"
+                return self.finish("paused")
             self.device=version[:2]
             self.offset=version[2]
             self.text=digest(ev["Text"]) if ev["Text"] else None
@@ -276,7 +287,7 @@ class NativeQueue:
     def observe(self):
         try:
             version=library.file_version(self.path)
-            if not version or version[:2]!=self.device or version[2]<self.offset:return self.abort()
+            if not version or version[:2]!=self.device or version[2]<self.offset:return self.abort("targetChanged")
             with self.path.open("rb") as source:
                 source.seek(self.offset)
                 # Read only new complete records. Never match historical text.
@@ -284,7 +295,7 @@ class NativeQueue:
                     line=source.readline(2<<20)
                     if not line:break
                     if not line.endswith(b"\n"):
-                        if len(line)>=2<<20:return self.abort()
+                        if len(line)>=2<<20:return self.abort("readFailed")
                         break
                     self.offset=source.tell()
                     obj=json.loads(line)
@@ -294,15 +305,15 @@ class NativeQueue:
                         if not self.next and p["type"]=="task_started" and turn and turn!=self.turn:
                             self.next=turn
                         elif self.seen and self.next and turn==self.next and p["type"]!="task_started":
-                            if self.key and not empty(self.client,self.tid):return self.abort()
+                            if self.key and not empty(self.client,self.tid):return self.abort("queueBusy")
                             return self.finish("completed" if p["type"]=="task_complete" else "failed")
-                        else:return self.abort()
+                        else:return self.abort("targetChanged")
                     elif obj["type"]=="response_item" and self.next and p.get("type")=="message" and p.get("role")=="user":
                         # A different user message won the race. Withdraw our own
                         # unconsumed entry immediately rather than waiting for TTL.
-                        if self.seen or not self.matches(p):return self.abort()
+                        if self.seen or not self.matches(p):return self.abort("targetChanged")
                         self.seen=True
-            if not self.seen and (library.millis()>=self.expiry or time.monotonic()>=self.deadline):return self.abort()
+            if not self.seen and (library.millis()>=self.expiry or time.monotonic()>=self.deadline):return self.abort("expired")
             if self.seen:
                 if self.key:
                     if not empty(self.client,self.tid):return self.abort()

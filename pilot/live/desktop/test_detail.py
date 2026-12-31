@@ -74,7 +74,13 @@ def main():
             raise AssertionError(method)
     owner=Owner()
     with contextlib.closing(packaged.DesktopBridge(home,connect=lambda path:owner)) as bridge:
-        def request(op="read",**args):return bridge.event(dict(Op=op,**args))
+        def request(op="read",**args):
+            deadline=time.monotonic()+10
+            while True:
+                result=bridge.event(dict(Op=op,**args))
+                if result["Status"]!="notReady":return result
+                assert op in ("tiny","preview","cover","clip","thumbs") and time.monotonic()<deadline
+                time.sleep(.01)
         def view():return request(Value="input-1",QueueScan=True)["View"]
         def rows(v):return v["Rows"]+([v["Current"]] if v.get("Current") else [])
         def page(key,n=0):return json.loads(request("history",ID=key+":"+str(n))["Body"])

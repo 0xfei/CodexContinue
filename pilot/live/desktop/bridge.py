@@ -28,16 +28,23 @@ def approval(event,cwd):
         deny=dict(decision="decline") if "decline" in decisions else None
         return ("执行一次命令",cmd,reason,"仅本次在沙箱外执行 "+cmd+"。不保存规则。","once" if deny else "accept",dict(decision="accept"),deny)
 
+def execution_status(event,stamp):
+    import library
+    return library.execution_status(event,stamp)
+
 class Bridge:
-    def __init__(self,folder,library=None,connect=connection):
+    def __init__(self,folder,library=None,connect=connection,*,own_library=True,claims=None):
         self.lib=library or Library()
+        self.owns_library=own_library
         self.connect=connect
-        self.db=sqlite3.connect(folder/"ledger.sqlite",isolation_level=None,check_same_thread=False)
-        self.db.executescript("PRAGMA synchronous=FULL;CREATE TABLE claims (id TEXT PRIMARY KEY, revision TEXT UNIQUE, state TEXT NOT NULL);")
+        self.owns_db=claims is None
+        self.db=claims if claims is not None else sqlite3.connect(folder/"ledger.sqlite",isolation_level=None,check_same_thread=False)
+        if self.owns_db:self.db.executescript("PRAGMA synchronous=FULL;CREATE TABLE claims (id TEXT PRIMARY KEY, revision TEXT UNIQUE, state TEXT NOT NULL);")
         self.transport=None
         self.end=millis()+1800000
         self.client=self.waiting=self.pending=self.tid=self.turn=self.parent=None
         self.blocked={}
+        self.last_activity=None
         self.completed={}
         self.change("")
     def change(self,status):
@@ -59,8 +66,8 @@ class Bridge:
         self.waiting=self.pending=self.tid=self.turn=None
     def close(self):
         self.stop()
-        self.lib.close()
-        self.db.close()
+        if self.owns_library:self.lib.close()
+        if self.owns_db:self.db.close()
     def fail(self,msg):
         self.stop()
         if self.parent:self.record(self.parent,"failed")
@@ -74,6 +81,12 @@ class Bridge:
         running=None
         for row in self.lib.rows:
             x=dict(row)
+            if x.get("Job") and self.last_activity:
+                tid,turn,status=self.last_activity
+                info=self.lib.live_targets.get(x["revision"])
+                if info and info[0]==tid and info[3]==turn and status["At"]>=(x.get("Activity") or {}).get("At",0):
+                    x["Activity"]=status
+                    x["Updated"]=max(x.get("Updated",0),status["At"])
             # The phone already presents the current turn or approval as a job.
             if self.client and self.tid:
                 result=self.lib.items.get(x["revision"])
@@ -112,6 +125,10 @@ class Bridge:
                 return self.record(self.parent,"unverified")
             p=e.get("params") or {}
             if p.get("threadId")!=self.tid:continue
+            if e.get("method") in ("item/started","item/completed") and p.get("turnId")==self.turn:
+                event=dict(type="item_started" if e["method"]=="item/started" else "item_completed",item=p.get("item"))
+                status=execution_status(event,millis())
+                if status:self.last_activity=(self.tid,self.turn,status)
             if e.get("method")==RESOLVED and self.pending and self.pending["id"]==p.get("requestId"):
                 self.waiting=self.pending=None
                 self.change("审批已结束")
@@ -309,7 +326,7 @@ class Bridge:
             try:images=self.lib.media(op,ev['ID'])
             except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
                 return dict(Status="expired")
-            print(op,len(images["Images"]),"项",millis()-start,"ms",flush=True)
+            print(op,len(images.get("Images",{})),"项",millis()-start,"ms",flush=True)
             return images
         if op=='submit':return dict(Status=self.submit(ev))
         if op=='receipt':

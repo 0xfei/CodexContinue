@@ -98,15 +98,15 @@ class DesktopBridge(Bridge):
                 identity=[tid,turn,str(path),*version[:2],str(cwd),directory.st_dev,directory.st_ino]
                 identity.append(self.policy(path,cwd,tid,turn))
                 digest=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
-                candidates.append(dict(Identity=digest,Revision=ref,Done=done))
+                candidates.append(dict(Identity=digest,Revision=ref,Done=done,Conversation=row.get("Conversation","")))
             except next_turn.ERRORS:continue
         return candidates
 
     def queue_ready(self,ev,v):
         return (not self.client and v["Phase"]=="feed" and
                 (ev["Kind"]=="text" or ev.get("Value")=="completed-1" and ev["Kind"]=="continue") and
-                self.queue_candidates(v).count(dict(Identity=ev["QueueKey"],
-                    Revision=ev["Revision"],Done=True))==1)
+                sum(c["Identity"]==ev["QueueKey"] and c["Revision"]==ev["Revision"] and c["Done"]
+                    for c in self.queue_candidates(v))==1)
 
     def _event(self, ev):
         op=ev["Op"]
@@ -118,6 +118,7 @@ class DesktopBridge(Bridge):
             return self.timeline.request(ev,self.lib,rows)
         if op in ("queueAbort","receipt") and self.native.ident and ev.get("ID")==self.native.ident:
             result=dict(Status=self.native.abort() if op=="queueAbort" else self.native.observe())
+            if result["Status"] in ("paused","notSent") and self.native.reason:result["Body"]=self.native.reason
             return self.completion_proof(ev,result)
         if op in ("submit","reserveAnswer") and ev.get("Kind")=="answer":
             try:return self.questions.answer(ev)
@@ -144,7 +145,7 @@ class DesktopBridge(Bridge):
             self.lib.refresh(True)
         if op=="submit":self.reason=""
         result=super()._event(ev)
-        if op=="submit" and result["Status"]=="notSent" and self.reason:
+        if op=="submit" and result["Status"] in ("notSent","paused") and self.reason:
             result["Body"]=self.reason
         if op=="read" and ev.get("QueueScan") and result["Status"]=="ok":
             result["Candidates"]=self.queue_candidates(result["View"])

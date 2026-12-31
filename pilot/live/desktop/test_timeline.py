@@ -49,7 +49,12 @@ def main():
         return item
 
     def ask(key, op="history", grant=scope):
-        return bridge.event(dict(Op=op,ID=key,Value=grant))
+        deadline=time.monotonic()+10
+        while True:
+            result=bridge.event(dict(Op=op,ID=key,Value=grant))
+            if result["Status"]!="notReady":return result
+            assert op in ("tiny","preview") and time.monotonic()<deadline
+            time.sleep(.01)
 
     def page(after=None, grant=scope):
         r = row()
@@ -106,7 +111,7 @@ def main():
         add(3,"task_complete",2100,last_agent_message="**done**")
         last = page()
         assert last["Segment"]==active["Segment"] and last["State"]=="completed"
-        assert last["Result"]["Text"]=="**done**" and not last["Updates"]
+        assert last["Result"]["Text"]=="**done**" and [u["Text"] for u in last["Updates"]]==["second"]
         older = page(last)
         assert older["Prompt"]["Text"]==last["Prompt"]["Text"]=="**repeat**"
         assert older["Segment"]!=last["Segment"] and older["Updates"][0]["Text"]=="first"

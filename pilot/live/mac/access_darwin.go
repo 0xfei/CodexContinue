@@ -70,6 +70,7 @@ func (s *Gate) setAccess(mask int) bool {
 	s.slot = desktopSlot{}
 	s.offer = g.Offer{}
 	s.pending = g.Action{}
+	s.pendingOffers = nil
 	s.accessEpoch = pair.Random(16)
 	return true
 }

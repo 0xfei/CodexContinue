@@ -20,16 +20,19 @@ type train struct {
 	Append       w.Queue
 }
 type nextTurns struct {
-	trains   map[string]*train
-	inflight string
-	frozen   bool
-	dirty    bool
-	entries  map[string]*queuedTurn
-	receipts map[string]string
-	reasons  map[string]string
-	timer    *time.Timer
-	started  string
-	until    int64
+	parallel     bool
+	active       map[string]activeTurn
+	destinations map[string]string
+	trains       map[string]*train
+	inflight     string
+	frozen       bool
+	dirty        bool
+	entries      map[string]*queuedTurn
+	receipts     map[string]string
+	reasons      map[string]string
+	timer        *time.Timer
+	started      string
+	until        int64
 }
 type queuedTurn struct {
 	public     w.Queue
@@ -54,7 +57,7 @@ func (q *nextTurns) checkpoint(s *Gate) bool {
 	if q.frozen || writeOutbox(s, q) != nil {
 		q.frozen = true
 		for _, t := range q.entries {
-			q.suspend(t)
+			q.suspend(t, "storageUnavailable")
 		}
 		if wipeOutbox != nil {
 			wipeOutbox(s)
@@ -66,50 +69,90 @@ func (q *nextTurns) checkpoint(s *Gate) bool {
 }
 func (q *nextTurns) receipt(id string) string { return q.receipts[id] }
 
+func deliveryReason(code string) string {
+	switch code {
+	case "profileUnavailable", "accessRequired", "queueBusy", "readFailed", "targetChanged", "expired", "storageUnavailable", "receiptLimit":
+		return code
+	}
+	return ""
+}
+func (q *nextTurns) setReason(id, code string) {
+	if q.reasons == nil {
+		q.reasons = make(map[string]string)
+	}
+	if code = deliveryReason(code); code != "" {
+		q.reasons[id] = code
+	} else {
+		delete(q.reasons, id)
+	}
+}
 func (q *nextTurns) completionResponse(id, state string) w.Response {
 	r := status(state)
-	if state == "notSent" {
-		r.Code = q.reasons[id]
+	if state == "notSent" || state == "paused" {
+		r.Code = deliveryReason(q.reasons[id])
+	}
+	if state == "notSent" && q.receipts[id] == "" {
+		if q.frozen {
+			r.Code = "storageUnavailable"
+		} else if len(q.receipts) >= 4096 {
+			r.Code = "receiptLimit"
+		}
 	}
 	return r
+}
+func (q *nextTurns) rejectCompleted(s *Gate, id, code string) string {
+	// This branch has not entered IPC. Keep its definite outcome queryable;
+	// never overwrite an earlier accepted/ambiguous operation with notSent.
+	q.receipts[id] = "notSent"
+	q.setReason(id, code)
+	q.dirty = true
+	q.checkpoint(s)
+	return "notSent"
 }
 
 // A signed direct continuation has no retryable payload. Persist only its
 // operation fence before IPC. On restart, an interrupted observation is unknown.
 func (q *nextTurns) submitCompleted(s *Gate, ev event) string {
-	if q.frozen || !queueAllowed(s) || q.started != "" || q.receipts[ev.ID] != "" ||
-		len(q.receipts) >= 4096 || ev.Expires <= time.Now().UnixMilli() || ev.QueueAccess != s.rights() {
+	if previous := q.receipts[ev.ID]; previous != "" {
+		return previous
+	}
+	if len(q.receipts) >= 4096 {
 		return "notSent"
 	}
+	if q.frozen {
+		return q.rejectCompleted(s, ev.ID, "storageUnavailable")
+	}
+	if ev.Expires <= time.Now().UnixMilli() {
+		return q.rejectCompleted(s, ev.ID, "expired")
+	}
+	if !queueAllowed(s) || ev.QueueAccess != s.rights() {
+		return q.rejectCompleted(s, ev.ID, "accessRequired")
+	}
+	if q.dispatchBusy(ev.QueueKey) {
+		return q.rejectCompleted(s, ev.ID, "queueBusy")
+	}
 	if t := q.entries[ev.QueueKey]; t != nil && t.public.State == "queued" {
-		return "notSent"
+		return q.rejectCompleted(s, ev.ID, "queueBusy")
 	}
 	q.receipts[ev.ID] = "unverified"
 	q.dirty = true
 	if !q.checkpoint(s) {
-		return "notSent"
+		return q.rejectCompleted(s, ev.ID, "storageUnavailable")
 	}
 	reply := s.call(ev)
 	state := reply.Status
-	if state == "notSent" {
-		// Reasons are optional and scoped to this in-memory grant. Never
-		// forward arbitrary service errors, paths or prompt text to the phone.
-		switch reply.Body {
-		case "profileUnavailable", "accessRequired", "queueBusy":
-			if q.reasons == nil {
-				q.reasons = make(map[string]string)
-			}
-			q.reasons[ev.ID] = reply.Body
-		}
+	if state == "notSent" || state == "paused" {
+		q.setReason(ev.ID, reply.Body)
 	}
+
 	switch state {
 	case "queued", "started":
 		if state == "queued" {
 			state = "accepted"
 		}
-		q.started = ev.ID
+		q.track(ev.ID, ev.QueueKey)
 		q.arm(s)
-	case "notSent", "expired", "failed", "completed":
+	case "notSent", "expired", "failed", "completed", "paused":
 	default:
 		state = "unverified"
 	}
@@ -133,17 +176,22 @@ func (t *queuedTurn) erase() {
 	t.public.Text = ""
 	t.public.HasPhoto = false
 }
-func (q *nextTurns) suspend(t *queuedTurn) {
+func (q *nextTurns) suspend(t *queuedTurn, reason ...string) {
 	if t.public.State == "queued" {
 		q.dirty = true
 		q.receipts[t.public.CommandID] = "paused"
+		if len(reason) > 0 {
+			q.setReason(t.public.CommandID, reason[0])
+		}
 		t.erase()
 		t.rotate("paused")
 	}
 }
-func (q *nextTurns) pause(s *Gate, revoke bool) {
+func (q *nextTurns) pause(s *Gate, revoke bool) { q.pauseWithReason(s, revoke) }
+func (q *nextTurns) pauseWithReason(s *Gate, revoke bool, reason ...string) {
+	q.pauseParallel(s, revoke, reason...)
 	for key := range q.trains {
-		q.pauseTrain(key)
+		q.pauseTrain(key, reason...)
 	}
 	q.inflight = ""
 	// Only a confirmed native handoff may still have an unconsumed submission.
@@ -154,6 +202,9 @@ func (q *nextTurns) pause(s *Gate, revoke bool) {
 		}
 		q.dirty = true
 		q.receipts[q.started] = state
+		if (state == "paused" || state == "notSent") && len(reason) > 0 {
+			q.setReason(q.started, reason[0])
+		}
 		q.started = ""
 	}
 	for key, t := range q.entries {
@@ -161,7 +212,7 @@ func (q *nextTurns) pause(s *Gate, revoke bool) {
 			t.erase()
 			delete(q.entries, key)
 		} else {
-			q.suspend(t)
+			q.suspend(t, reason...)
 		}
 	}
 	if revoke {
@@ -170,6 +221,7 @@ func (q *nextTurns) pause(s *Gate, revoke bool) {
 			q.timer = nil
 		}
 		clear(q.receipts)
+		clear(q.reasons)
 		clear(q.reasons)
 		q.started = ""
 		if wipeOutbox != nil {
@@ -188,6 +240,11 @@ func (t *queuedTurn) matches(s *Gate) bool {
 }
 
 func (q *nextTurns) project(s *Gate, r ownerReply) {
+	q.parallel = r.Concurrent
+	q.destinations = make(map[string]string)
+	for _, candidate := range r.Candidates {
+		q.destinations[candidate.Identity] = candidate.Conversation
+	}
 	v := r.View
 	for _, tr := range q.trains {
 		for _, t := range tr.Waiting {
@@ -198,14 +255,22 @@ func (q *nextTurns) project(s *Gate, r ownerReply) {
 		t.live = false
 	}
 	if q.frozen || !queueAllowed(s) || r.Status != "ok" || v == nil || v.Mode == "partial" || v.Mode == "readFailed" || v.Until <= time.Now().UnixMilli() {
-		q.pause(s, false)
+		code := "readFailed"
+		if q.frozen {
+			code = "storageUnavailable"
+		} else if !queueAllowed(s) {
+			code = "accessRequired"
+		} else if v != nil && v.Until <= time.Now().UnixMilli() {
+			code = "expired"
+		}
+		q.pauseWithReason(s, false, code)
 		return
 	}
 	q.until = v.Until
 	if q.trains == nil {
 		q.trains = make(map[string]*train)
 	}
-	if v.Phase == "approval" {
+	if v.Phase == "approval" && !q.parallel {
 		return
 	}
 	rows := map[string]*w.Row{}
@@ -225,7 +290,7 @@ func (q *nextTurns) project(s *Gate, r ownerReply) {
 		}
 		t := q.entries[c.Identity]
 		if t == nil {
-			if tr := q.trains[q.inflight]; tr != nil && tr.Conversation == row.Conversation {
+			if q.ownedConversation(row.Conversation) {
 				continue
 			}
 			if len(q.entries) >= 32 {
@@ -290,7 +355,7 @@ func (q *nextTurns) target(s *Gate, a g.Action) *w.View {
 				continue
 			}
 			t := q.entries[key]
-			if t == nil && q.inflight != key || t != nil && (!t.live || !t.matches(s)) {
+			if t == nil && !q.inflightKey(key) || t != nil && (!t.live || !t.matches(s)) {
 				return nil
 			}
 			p := tr.Append
@@ -313,10 +378,16 @@ func (q *nextTurns) apply(s *Gate, a g.Action, photo []byte, photos ...[]byte) s
 		return "expired"
 	}
 	t := q.find(a)
-	if a.Kind == g.Enqueue {
-		if q.bufferedBytes()+len(photo)+photoBytes(photos) > 8<<20 {
+	if a.Kind != g.Cancel {
+		previous := 0
+		if t != nil {
+			previous = len(t.photo) + photoBytes(t.photos)
+		}
+		if q.bufferedBytes()-previous+len(photo)+photoBytes(photos) > 8<<20 {
 			return "denied"
 		}
+	}
+	if a.Kind == g.Enqueue {
 		for key, tr := range q.trains {
 			if tr.Append.Revision == a.Revision {
 				if root := q.entries[key]; root != nil && root.public.State == "empty" {
@@ -396,16 +467,27 @@ func (q *nextTurns) arm(s *Gate) {
 	})
 }
 func (q *nextTurns) poll(s *Gate) bool {
-	if q.frozen || !queueAllowed(s) {
-		q.pause(s, false)
+	if q.frozen {
+		q.pauseWithReason(s, false, "storageUnavailable")
+		return false
+	}
+	if !queueAllowed(s) {
+		q.pauseWithReason(s, false, "accessRequired")
 		return false
 	}
 	// A read also pumps the existing App Server client when the phone is offline.
 	r := s.call(event{Background: true, Op: "read", QueueScan: true})
+	if q.observeParallel(s) {
+		r = s.call(event{Background: true, Op: "read", QueueScan: true})
+	}
 	if q.started != "" {
 		receipt := s.call(event{Background: true, Op: "receipt", ID: q.started})
 		state := receipt.Status
-		if state == "completed" && q.inflight != "" {
+		if state == "paused" || state == "notSent" {
+			q.setReason(q.started, receipt.Body)
+		}
+		advanced := state == "completed" && q.inflight != ""
+		if advanced {
 			q.advance(s, receipt)
 		}
 		if state == "queued" || state == "started" {
@@ -419,17 +501,23 @@ func (q *nextTurns) poll(s *Gate) bool {
 			}
 			q.dirty = true
 			q.receipts[q.started] = state
+			code := q.reasons[q.started]
 			q.started = ""
 			if q.inflight != "" {
-				q.pauseTrain(q.inflight)
+				q.pauseTrain(q.inflight, code)
 				q.inflight = ""
 			}
+		}
+		if advanced {
+			// The completed receipt can be newer than the first read. Validate
+			// promoted FIFO entries against a fresh snapshot of the new turn.
+			r = s.call(event{Background: true, Op: "read", QueueScan: true})
 		}
 	}
 	v := r.View
 	if r.Status != "ok" || v == nil || v.Mode == "partial" || v.Mode == "readFailed" || v.Until <= time.Now().UnixMilli() {
-		q.pause(s, false)
-		return q.started != ""
+		q.pauseWithReason(s, false, "readFailed")
+		return q.hasActive()
 	}
 	pending := false
 	for k, t := range q.entries {
@@ -445,7 +533,14 @@ func (q *nextTurns) poll(s *Gate) bool {
 			}
 		}
 		if count != 1 || !t.matches(s) || t.access&^s.rights() != 0 || !time.Now().Before(t.deadline) {
-			q.suspend(t)
+			code := "targetChanged"
+			if count == 1 {
+				code = "accessRequired"
+				if !time.Now().Before(t.deadline) {
+					code = "expired"
+				}
+			}
+			q.suspend(t, code)
 			if count != 1 {
 				t.erase()
 				delete(q.entries, k)
@@ -456,12 +551,18 @@ func (q *nextTurns) poll(s *Gate) bool {
 			pending = true
 			continue
 		}
-		if v.Phase != "feed" || q.started != "" {
-			q.suspend(t)
+		if q.dispatchBusy(k) || !q.parallel && (v.Phase == "running" || v.Phase == "approval") {
+			// Another conversation owns the serial bridge. Keep this valid
+			// payload pending; being busy is not a revocation or target change.
+			pending = true
+			continue
+		}
+		if v.Phase != "feed" && !q.parallel {
+			q.suspend(t, "targetChanged")
 			continue
 		}
 		id := t.public.CommandID
-		if q.trains[k] != nil {
+		if q.trains[k] != nil && !q.parallel {
 			q.inflight = k
 		}
 		// Consume before IPC. A failed or ambiguous submit can never be replayed.
@@ -476,22 +577,29 @@ func (q *nextTurns) poll(s *Gate) bool {
 		}
 		ev := event{Background: true, Op: "submit", Kind: g.Text, ID: id, Revision: match.Revision, QueueKey: k, QueueAccess: t.access,
 			Text: t.public.Text, Photo: t.photo, Photos: t.photos, Expires: min(t.deadline.UnixMilli(), v.Until, time.Now().Add(20*time.Second).UnixMilli())}
-		result := s.call(ev).Status
+		reply := s.call(ev)
+		result := reply.Status
+		if result == "paused" || result == "notSent" {
+			q.setReason(id, reply.Body)
+		}
 		t.erase()
 		q.dirty = true
 		switch result {
 		case "started", "queued":
-			q.started = id
+			q.track(id, k)
 			q.receipts[id] = result
-		case "failed", "completed":
+		case "failed", "completed", "notSent":
 			q.receipts[id] = result
 		case "expired", "paused":
 			q.receipts[id] = "paused"
+			if result == "expired" {
+				q.setReason(id, "expired")
+			}
 		}
 		if result != "started" && result != "queued" && q.inflight == k {
 			q.pauseTrain(k)
 			q.inflight = ""
 		}
 	}
-	return q.checkpoint(s) && (pending || q.started != "")
+	return q.checkpoint(s) && (pending || q.hasActive())
 }

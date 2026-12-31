@@ -205,7 +205,27 @@ def completed(event,stamp,older):
             if isinstance(text,str) and text.strip():candidate=text
     return dict(event,last_agent_message=""),stamp
 
-def tail(path,prior=None,*,updates=None):
+def execution_status(event,stamp):
+    """Display-only execution metadata. Never return names, arguments or output."""
+    kind=event.get("type")
+    if kind not in ("item_started","item_completed"):return
+    item=event.get("item")
+    if not isinstance(item,dict):return
+    types={"CommandExecution":"command","commandExecution":"command",
+           "McpToolCall":"tool","mcpToolCall":"tool","DynamicToolCall":"tool",
+           "dynamicToolCall":"tool","FileChange":"tool","fileChange":"tool"}
+    category=types.get(item.get("type"))
+    if not category:return
+    try:at=stamp if isinstance(stamp,int) else instant(stamp)
+    except (TypeError,ValueError,OverflowError,OSError):return
+    state="running" if kind=="item_started" else "completed"
+    if state=="completed":
+        status=item.get("status")
+        code=item.get("exit_code",item.get("exitCode"))
+        if status in ("failed","error","declined") or type(code) is int and code!=0:state="failed"
+    return dict(At=at,State=state,Kind=category)
+
+def tail(path,prior=None,*,updates=None,activity=None):
     # Keep the prior argument for earlier callers, but never reuse an old
     # completion across a rotation or a new task boundary.
     last=progress=None
@@ -213,6 +233,9 @@ def tail(path,prior=None,*,updates=None):
     stream=events(path)
     for event,stamp in stream:
         typ=event.get("type")
+        if activity is not None and not last and len(activity)<8:
+            status=execution_status(event,stamp)
+            if status:activity.append((event.get("thread_id"),event.get("turn_id"),status))
         if (typ=="agent_message" and not last and
                 event.get("phase") in (None,"commentary") and event.get("role","assistant")=="assistant"):
             message=without_annotations(event.get("message"))
@@ -416,6 +439,10 @@ def thumbnail(ref,kind,index=0):
             return r.stdout if not r.returncode else b""
     except (OSError,subprocess.TimeoutExpired):return b""
 
+def bounded_media(ref,kind,index=0):
+    data=thumbnail(ref,kind,index)
+    return data if isinstance(data,bytes) and len(data)<=2<<20 else b""
+
 def instant(stamp):
     # System Python 3.9 only accepts three or six fractional digits.
     iso=re.sub(r'(?<=\d)\.(\d+)',lambda m:'.'+m[1][:6].ljust(6,'0'),stamp.replace('Z','+00:00'))
@@ -529,7 +556,7 @@ class Library:
     def __init__(self):
         self.cache={}
         self.pool=concurrent.futures.ThreadPoolExecutor(3)
-        self.thumbs={}
+        self.media_jobs={}
         self.refs={}
         self.items={}
         self.outputs={}
@@ -545,6 +572,7 @@ class Library:
         self.originals={}
         self.documents={}
         self.probes={}
+        self.probe_jobs={}
         self.quota={}
         self.rows=[]
         self.version=token()
@@ -554,10 +582,26 @@ class Library:
         self.watched={}
     def close(self):
         self.pool.shutdown(wait=False,cancel_futures=True)
+        self.probe_jobs.clear()
+        self.media_jobs.clear()
+    def probe(self,video):
+        if video in self.probes:return self.probes[video]
+        future=self.probe_jobs.get(video)
+        if future is None:
+            # At most three outstanding probes; never put a conversion wait
+            # in the feed IPC. The file identity is part of video's tuple.
+            if len(self.probe_jobs)>=3:return None
+            future=self.probe_jobs[video]=self.pool.submit(thumbnail,video,"probe")
+        if not future.done():return None
+        self.probe_jobs.pop(video,None)
+        try:raw=future.result()
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):return 0
+        return int(raw.strip()) if raw.strip().isdigit() else 0
     def refresh(self,force=False):
         # A phone poll may arrive before the periodic rescan. Rollout appends
         # need not change SQLite, and newly indexed threads have no cached path.
-        if (not force and not self.partial and time.monotonic()-self.updated<3 and self.watched
+        if (not force and not self.partial and not any(f.done() for f in self.probe_jobs.values())
+                and time.monotonic()-self.updated<3 and self.watched
                 and all(file_version(p)==v for p,v in self.watched.items())):return
         db=CODEX/"state_5.sqlite"
         watched={p:file_version(p) for p in (db,db.with_name(db.name+"-wal"),db.with_name(db.name+"-shm"),db.with_name(db.name+"-journal"))}
@@ -570,6 +614,7 @@ class Library:
         originals={}
         documents={}
         newest,windows=0,{}
+        wanted_probes=set()
         def identify(photo):
             key=next((k for k,v in self.refs.items() if v==photo),None) or next((k for k,v in refs.items() if v==photo),None) or token()
             refs[key]=photo
@@ -598,7 +643,8 @@ class Library:
                 sig=(p,watched[p])
                 if self.cache.get(tid,(None,))[0]!=sig:
                     updates=[]
-                    activity=tail(p,updates=updates)
+                    execution=[]
+                    activity=tail(p,updates=updates,activity=execution)
                     if activity[0] is None and watched[p][2]>0:
                         # No lifecycle is normal for a newly created session. Distinguish
                         # it from unreadable or malformed JSON without sending the log.
@@ -609,14 +655,14 @@ class Library:
                     try:limits=last_limits(p)
                     except (OSError,ValueError,KeyError,TypeError,RuntimeError,OverflowError):
                         limits=(0,{})
-                    self.cache[tid]=(sig,activity,updates,limits)
+                    self.cache[tid]=(sig,activity,updates,limits,execution)
                 observed,limits=self.cache[tid][3]
                 if observed>newest:newest,windows=observed,limits
                 last,finished,progress=self.cache[tid][1]
                 if not last:continue
                 active=last[0]['type']=='task_started'
                 info=(tid,p,cwd,last[0].get('turn_id'),last[0]['type'])
-                title=clean(name,48) or "会话 "+tid[-5:]
+                title=clean(name,256) or "会话 "+tid[-5:]
                 project=clean(cwd.name,45)
                 target=info[3] if active else (finished[0].get("turn_id") if finished else None)
                 display=dict(Conversation=identity(tid))
@@ -638,14 +684,19 @@ class Library:
                                 pic=identify(photo)
                                 if pic not in images:images.append(pic)
                             if len(images)>=4:break
-                        body=clean(raw,1200)
+                        body=scrub(LINK.sub(lambda m: "" if m[1] else m[2],raw))[:4096]
                         if body or images:lines.append(dict(Time=instant(stamp),Text=body,Images=images))
                     prior=next((r.get("History") for r in self.rows if r["revision"]==ref),None)
                     key=prior if prior and self.history.get(prior)==lines else token()
                     history[key]=lines
+                    status=next((value for thread,turn,value in self.cache[tid][4]
+                                 if thread in (None,tid) and turn in (None,info[3]) and
+                                 instant(last[1])<=value["At"]<=millis()+60000),None)
+                    updated=max(lines[0]["Time"] if lines else 0,status["At"] if status else 0)
                     rows.append(dict(**display,Job=True,Title=title,Project=project,
                       Summary=excerpt(lines[0]["Text"]) if lines else "",Ended=instant(last[1]),
-                      Updated=lines[0]["Time"] if lines else 0,History=key if lines else "",revision=ref))
+                      Updated=updated,History=key if lines else "",revision=ref,
+                      **({"Activity":status} if status else {})))
                     continue
                 if not finished or len(items)>=16:continue
                 ended=instant(finished[1])
@@ -690,11 +741,9 @@ class Library:
                             continue
                         video_count+=1
                         video=source
-                        duration=self.probes.get(video)
-                        if duration is None:
-                            raw=thumbnail(video,"probe")
-                            duration=int(raw.strip()) if raw.strip().isdigit() else 0
-                        probes[video]=duration
+                        wanted_probes.add(video)
+                        duration=self.probe(video)
+                        if duration is not None:probes[video]=duration
                         if duration:
                             videos[keyID]=(video,duration,ref)
                             clips.append(dict(ID=keyID,Millis=duration))
@@ -708,6 +757,18 @@ class Library:
                             files[pic]=photo
                 output=clean(text,len(text)) or "已完成"
                 document=formatted_output(text,placements,self.documents.get(old,("",{}))[1])
+                # Resolve files/links only in prose. Restore closed, scrubbed code
+                # fences in the rich document, never in summaries or suggestions.
+                raw=without_annotations(finished[0]["last_agent_message"])
+                if "```" in raw and "〔代码〕" not in raw and len(raw.encode())<=65536:
+                    fences=iter(re.findall(r"(?s)```.*?(?:```|\Z)",raw))
+                    def restore(match):
+                        value=next(fences,"")
+                        if not re.fullmatch(r"```[\w+.-]*[ \t]*\n[\s\S]*\n[ \t]*```",value):return match[0]
+                        if re.search(r"(?i)\b(?:secret|password|token|api[_-]?key|bearer)\b|PRIVATE KEY",value):return match[0]
+                        return scrub(value).replace("\nct-file:","\n ct-file:")
+                    rich=re.sub("〔代码〕",restore,document[0])
+                    if len(rich.encode())<=65536:document=(rich,document[1])
                 if tid==TEST and info[-1]=="turn_aborted":
                     output="上轮已中断。此前结果 · "+output
                     document=("",{})
@@ -755,12 +816,14 @@ class Library:
                 for key in entry["Images"]:refs[key]=self.input_refs[key]
         self.input_refs={k:v for k,v in self.input_refs.items() if k in refs}
         self.history,self.turns,self.videos,self.probes=history,turns,videos,probes
+        for video in list(self.probe_jobs):
+            if video not in wanted_probes:
+                self.probe_jobs.pop(video).cancel()
         self.originals=originals
         self.documents=documents
         self.outputs=outputs
         self.watched=watched
         self.updated=time.monotonic()
-        self.thumbs={k:v for k,v in self.thumbs.items() if k in refs or k in videos}
     def page(self,key):
         ident,_,offset=key.partition(":")
         if not offset.isdecimal() or len(offset)>2:return dict(Status="expired")
@@ -787,16 +850,69 @@ class Library:
         elif ident in self.history:items=self.history[ident]
         else:return dict(Status="expired")
         return dict(Status="ok",Body=json.dumps(dict(Entries=items[start:start+5],More=start+5<len(items)),ensure_ascii=False))
-    def small(self,key):
-        if key not in self.thumbs:
-            if len(self.thumbs)>=48:self.thumbs.pop(next(iter(self.thumbs)))
-            if key in self.refs:self.thumbs[key]=self.pool.submit(thumbnail,self.refs[key],"thumbs")
-            elif key in self.videos:self.thumbs[key]=self.pool.submit(thumbnail,self.videos[key][0],"cover")
-        f=self.thumbs.get(key)
-        try:data=f.result() if f else b""
-        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):data=b""
-        if not data:self.thumbs.pop(key,None)
+    def render(self,key,ref,kind,index=0):
+        def value(future):
+            try:data=future.result()
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):return b""
+            return data if isinstance(data,bytes) else b""
+        cache=(kind,key,index)
+        identity=("inline",len(ref),hashlib.sha256(ref).digest()) if isinstance(ref,bytes) else ref
+        old=self.media_jobs.get(cache)
+        if not isinstance(ref,bytes):
+            try:
+                path=ref[0]
+                st=path.lstat()
+                valid=(path.resolve(strict=True)==path and stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid()
+                    and st.st_nlink==1 and (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)==tuple(ref[1:]))
+            except (OSError,ValueError,RuntimeError):valid=False
+            if not valid:
+                if old:old[1].cancel();self.media_jobs.pop(cache)
+                return b""
+        if old and old[0]!=identity:
+            old[1].cancel()
+            self.media_jobs.pop(cache)
+            old=None
+        if old is None:
+            if sum(not f.done() for _,f in self.media_jobs.values())>=3:return None
+            # Reserve the worker's maximum output before it starts, so futures
+            # finishing between polls cannot silently exceed the cache budget.
+            occupied=sum(len(value(f)) if f.done() else 2<<20 for _,f in self.media_jobs.values())
+            for k,(_,future) in list(self.media_jobs.items()):
+                if occupied+(2<<20)<=8<<20:break
+                if future.done():
+                    occupied-=len(value(future))
+                    self.media_jobs.pop(k)
+            if occupied+(2<<20)>8<<20:return None
+            if len(self.media_jobs)>=16:
+                oldest=next((k for k,(_,f) in self.media_jobs.items() if f.done()),None)
+                if oldest is None:return None
+                self.media_jobs.pop(oldest)
+            # Completed entries keep a digest, not another full inline image.
+            old=(identity,self.pool.submit(bounded_media,ref,kind,index))
+            self.media_jobs[cache]=old
+        if not old[1].done():return None
+        data=value(old[1])
+        if not data:
+            self.media_jobs.pop(cache,None)
+            return b""
+        if len(data)>8<<20:
+            self.media_jobs.pop(cache,None)
+            return b""
+        # Whole converted objects, never slices. Keep a small memory-only LRU
+        # bound; source authorization is rechecked before every call to render.
+        total=sum(len(value(f)) for _,f in self.media_jobs.values() if f.done())
+        for k,(_,future) in list(self.media_jobs.items()):
+            if total<=8<<20:break
+            if k!=cache and future.done():
+                total-=len(value(future))
+                self.media_jobs.pop(k)
+        self.media_jobs.pop(cache,None)
+        self.media_jobs[cache]=old
         return data
+    def small(self,key):
+        if key in self.refs:return self.render(key,self.refs[key],"thumbs")
+        if key in self.videos:return self.render(key,self.videos[key][0],"cover")
+        return b""
     def originals_for(self,revision,*,rich=False):
         files=[]
         groups={}
@@ -858,7 +974,8 @@ class Library:
             result={}
             if ident in self.videos and offset.isdecimal() and len(offset)<=5:
                 ref,duration,_=self.videos[ident]
-                if int(offset)*4000<duration:result[ident]=thumbnail(ref,"clip",int(offset))
+                if int(offset)*4000<duration:result[ident]=self.render(ident,ref,"clip",int(offset))
         else:
-            result={key:thumbnail(self.refs[key],"preview")} if key in self.refs else {}
+            result={key:self.render(key,self.refs[key],"preview")} if key in self.refs else {}
+        if any(data is None for data in result.values()):return dict(Status="notReady")
         return dict(Status="ok",Images={k:base64.b64encode(data).decode() for k,data in result.items() if data})

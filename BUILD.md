@@ -1,8 +1,8 @@
 # cc-live-4
 
-按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 21 的安装包和 Linux 客户端源码。
+按发布标签检出对应版本，再运行以下构建命令。`v0.1.0` 提供 Mac 构建 22 的安装包和 Linux 客户端源码。
 
-Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 21 release and Linux sources. A build from main can differ from a previously published archive.
+Check out the matching tag before rebuilding a published artifact. Tag `v0.1.0` includes the Mac build 22 release and Linux sources. A build from main can differ from a previously published archive.
 
 # 构建 Linux 客户端 · Build for Linux
 
@@ -53,19 +53,19 @@ The runtime script checks the [official CPython source](https://www.python.org/d
 
 The index test runs a copy of the bundled service against a synthetic database in a temporary home. It does not pair or open your Codex database. The gate tests in `test_gate.py` use the same Mac source overlay as the app and run with the Go race detector. Never distribute a test build.
 
-### Mac 构建 21 / Mac build 21
+### Mac 构建 22 / Mac build 22
 
-请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)、[问答补丁](pilot/live/desktop/questions.patch)、[会话详情补丁](pilot/live/desktop/detail.patch)、[大图续接补丁](pilot/live/desktop/large.patch)、[时间线补丁](pilot/live/desktop/timeline.patch)和[多图与队列补丁](pilot/live/desktop/compose.patch)，再通过 Go 的 `-overlay` 加载临时副本、[问答处理代码](pilot/live/desktop/questions.go.in)和[时间线读取代码](pilot/live/desktop/timeline_darwin.go.in)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
+请使用上面的 `build.py` 构建 Mac 版。脚本依次应用[富文本补丁](pilot/live/desktop/rich.patch)、[配对与续接补丁](pilot/live/desktop/native.patch)、[问答补丁](pilot/live/desktop/questions.patch)、[会话详情补丁](pilot/live/desktop/detail.patch)、[大图续接补丁](pilot/live/desktop/large.patch)、[时间线补丁](pilot/live/desktop/timeline.patch)和[多图与队列补丁](pilot/live/desktop/compose.patch)，再通过 Go 的 `-overlay` 加载临时副本、[问答处理代码](pilot/live/desktop/questions.go.in)和[时间线读取代码](pilot/live/desktop/timeline_darwin.go.in)。构建22还自动追加[并发隔离补丁](pilot/live/desktop/concurrent.patch)。无需手动打补丁。直接编译共享包会漏掉 Mac 功能。
 
-Use `build.py` to include all Mac features. It applies the seven patches above to temporary copies and adds the question and timeline handlers through a Go overlay. The shared source files stay unchanged.
+Use `build.py` to include all Mac features. It applies the eight patches above to temporary copies and adds the question and timeline handlers through a Go overlay. The shared source files stay unchanged.
 
 核对版本 / Verify the build
 
 ```sh
 info="$work/output/CodeTinue.app/Contents/Info.plist"
 test "$(plutil -extract CFBundleShortVersionString raw "$info")" = 0.1.0
-test "$(plutil -extract CFBundleVersion raw "$info")" = 21
-test "$(plutil -extract CodeTinueVersion raw "$info")" = 21
+test "$(plutil -extract CFBundleVersion raw "$info")" = 22
+test "$(plutil -extract CodeTinueVersion raw "$info")" = 22
 ```
 
 `test_questions.py` 使用构建产物中的服务脚本和合成问题，检查同名题目、电脑抢先回答、原轮结束、过期、权限和重复提交。无需配对。普通桌面独占会话仍需在电脑上回答。
@@ -83,7 +83,7 @@ Run `test_detail.py` to verify prompts, progress and follow-ups in the original 
 The renderer uses a simulated device and per-process language settings. It does not start pairing or change your system preferences.
 
 
-### 构建 21 的组合验收 / Build 21 verification
+### 构建 22 的组合验收 / Build 22 verification
 
 Mac 新增可选的 compose-1。只在查询成功后开放按路径的模型目录、最多四图输入和每会话最多八项 FIFO。图片每张 384 KiB、总 1 MiB，签名覆盖顺序、模型和推理强度。独占桌面排队继续继承原模型。旧版手机保持原来的单图和单项排队行为。
 
@@ -98,3 +98,12 @@ python3 -IB pilot/live/desktop/test_gate.py
 模型目录不可用时不硬编码模型。先前已向宿主提交而结果不明的消息不自动重放。配套 iPhone 负责 Prompt 优先缓存、进展逐页和输出分段保存，Mac 安装包不包含手机源码。后台网络可用性由 iOS 决定，回到前台恢复补缺。
 
 Unavailable catalogs do not produce guessed model choices. Ambiguous submissions are never automatically replayed. Prompt-first caching and segmented progress/output storage belong to the compatible iPhone app, whose source is maintained separately. iOS controls background networking; missing content is retried on return to the foreground.
+
+
+### 构建22：并发与后台读取 / Concurrent reads
+
+构建脚本自动应用 concurrent.patch；同一会话保持FIFO，不同会话协商后最多四个并行。UUID挑战和回执独立；不确定提交不自动重放。完成保留已公开进展，真实短执行状态不包含命令、工具参数或私有推理。模型目录、视频探测和媒体转换后台化；媒体未完成回notReady，需兼容手机做低优先有界重取。转换输出缓存最多8MiB，不新增Mac磁盘媒体缓存。
+
+The build applies concurrent.patch automatically. Negotiated clients can run up to four independent threads, with per-thread FIFO and per-command receipts. Ambiguous submissions are never replayed. Completed timelines retain public progress; activity metadata excludes commands, tool arguments and private reasoning. Catalog and media work run in bounded background workers. Compatible phones retry the explicit read-only notReady state. Converted output is capped at8MiB in memory.
+
+Run test_multiplex.py, test_realtime.py, test_media_priority.py and test_send_reasons.py with the built CodeTinue.app path, in addition to the existing bundle regressions. These use isolated synthetic data; they are not cellular or native Remote performance comparisons. Cold startup and slow filesystem operations do not guarantee a five-second bound.
